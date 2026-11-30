@@ -4,7 +4,7 @@
   ①  有人手动切过       user_modes 表里那一行说了算
   ②  角色默认           COMPANION_PERSONAS 里的角色默认陪伴，其余默认恋爱
   ③  账号白名单         （兼容旧逻辑，按 username / nickname）
-  ④  全局默认           DEFAULT_MODE（romance）
+  ④  全局默认           DEFAULT_MODE（companion，可用 PEINI_MODE 覆盖）
 
 为什么按角色：
   「大肥鱼」是角色，不是账号。同一个账号换个角色，关系不一样是正常的。
@@ -18,7 +18,7 @@ import threading
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "love_bot.db")
 
-DEFAULT_MODE = os.getenv("PEINI_MODE", "romance").strip().lower()
+DEFAULT_MODE = os.getenv("PEINI_MODE", "companion").strip().lower()
 
 # 这些角色默认走「陪伴」：不谈关系，只陪着
 COMPANION_PERSONAS = {"大肥鱼", "dafeiyu", "da_fei_yu"}
@@ -139,8 +139,13 @@ def is_romance(user_id: str, persona: str = "") -> bool:
 
 
 def set_mode(user_id: str, mode: str, persona: str = "") -> None:
-    """记下这一次切换（persona 传空表示对这个人全部角色生效）。"""
+    """记下这一次切换。
+
+    persona 传空 = 对这个人全部角色生效，落库时存成 '*'，
+    _query_override 里「先查具体角色、再查 '*'」那条分支才有东西可查。
+    """
     m = normalize(mode)
+    key_persona = (persona or "").strip() or "*"
     try:
         with _lock:
             conn = _conn()
@@ -150,7 +155,7 @@ def set_mode(user_id: str, mode: str, persona: str = "") -> None:
                     "values(?,?,?,CURRENT_TIMESTAMP) "
                     "on conflict(user_id, persona) do update set mode=excluded.mode, "
                     "updated_at=CURRENT_TIMESTAMP",
-                    (user_id, persona or "", m),
+                    (user_id, key_persona, m),
                 )
                 conn.commit()
             finally:

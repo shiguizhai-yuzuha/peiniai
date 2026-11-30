@@ -1638,12 +1638,9 @@ async function loadMode(){
 
 async function switchMode(m){
   if (!S.user_id || m === modePick) return;
-  // 特效：先压暗，关系条归零
+  // 特效：只压暗，不动关系条——后端不清零，界面也不许假装清零
   const veil = $("modeveil");
   if (veil) veil.classList.add("on");
-  document.querySelectorAll(".rbar .bf").forEach(b => { b.style.width = "0%"; });
-  const rf = document.querySelectorAll(".rfill");
-  rf.forEach(el => { try { el.style.strokeDashoffset = "999"; } catch(e){} });
   await new Promise(r => setTimeout(r, 420));
 
   $("modeMsg").textContent = "正在改……";
@@ -1653,7 +1650,7 @@ async function switchMode(m){
       paintMode(d.mode);
       $("modeMsg").textContent = d.mode === "companion"
         ? "改好了。她还是记得你，只是不再谈关系。"
-        : "改好了。关系从今天重新开始算。";
+        : "改好了。还是这个人，只是从今天起按恋爱算。";
       setTimeout(() => location.reload(), 1200);
     } else {
       $("modeMsg").textContent = d.error || "没改成";

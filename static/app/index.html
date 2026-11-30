@@ -785,6 +785,15 @@ body::before{content:""; position:fixed; inset:0 0 auto 0; height:46vh; pointer-
     </div>
 
     <div class="fld">
+      <label>模型</label>
+      <div class="row">
+        <button class="tab" id="msCloud" style="flex:1">云端</button>
+        <button class="tab" id="msLocal" style="flex:1">本地</button>
+      </div>
+      <div class="smsg" id="modelMsg">云端：快，按量计费</div>
+    </div>
+
+    <div class="fld">
       <label>回复风格</label>
       <div class="row">
         <button class="tab" id="stNormal" style="flex:1">正常</button>
@@ -1661,6 +1670,44 @@ async function switchMode(m){
     if (veil) veil.classList.remove("on");
   }
 }
+
+// ===== 模型来源：云端 / 本地 =====
+let modelSrc = "cloud";
+function paintModel(src){
+  modelSrc = src === "local" ? "local" : "cloud";
+  $("msCloud").classList.toggle("on", modelSrc === "cloud");
+  $("msLocal").classList.toggle("on", modelSrc === "local");
+  $("modelMsg").textContent = modelSrc === "local"
+    ? "本地：慢，不花钱，断网也能用"
+    : "云端：快，按量计费";
+}
+async function loadModelSrc(){
+  if (!S.user_id) return;
+  try {
+    const d = await api("/api/model_source?u=" + encodeURIComponent(S.user_id));
+    if (d.ok) paintModel(d.source);
+  } catch (e) {}
+}
+async function switchModelSrc(src){
+  if (!S.user_id || src === modelSrc) return;
+  $("modelMsg").textContent = "正在改……";
+  try {
+    const d = await api("/api/model_source", { u: S.user_id, source: src }, "POST");
+    if (d.ok){
+      paintModel(d.source);
+      $("modelMsg").textContent = d.source === "local"
+        ? "改好了。下一条开始走本地，会慢一点。"
+        : "改好了。下一条开始走云端。";
+    } else {
+      $("modelMsg").textContent = d.error || "没改成";
+    }
+  } catch (e){
+    $("modelMsg").textContent = "没改成";
+  }
+}
+$("msCloud").addEventListener("click", () => switchModelSrc("cloud"));
+$("msLocal").addEventListener("click", () => switchModelSrc("local"));
+loadModelSrc();
 
 $("mdRomance").addEventListener("click", () => switchMode("romance"));
 $("mdCompanion").addEventListener("click", () => switchMode("companion"));

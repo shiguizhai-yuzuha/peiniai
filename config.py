@@ -60,6 +60,19 @@ if not API_KEY:
 
 BASE_URL = PEINI_BASE_URL or "https://api.deepseek.com"
 MODEL = PEINI_MODEL or "deepseek-chat"
+
+# 云端超时（秒）与重试
+LLM_TIMEOUT = float(os.getenv("PEINI_LLM_TIMEOUT", "30"))
+LLM_RETRIES = int(os.getenv("PEINI_LLM_RETRIES", "2"))
+
+# ============ 本地模型（Ollama 等 OpenAI 兼容服务）============
+# 运行时由「模型来源」开关决定用哪一个，两个客户端都常驻。
+LOCAL_BASE_URL = (os.getenv("PEINI_LOCAL_BASE_URL") or "http://127.0.0.1:11434/v1").strip()
+LOCAL_MODEL = (os.getenv("PEINI_LOCAL_MODEL") or "deepseek-r1:8b").strip()
+LOCAL_API_KEY = (os.getenv("PEINI_LOCAL_API_KEY") or "ollama").strip()
+LOCAL_TIMEOUT = float(os.getenv("PEINI_LOCAL_TIMEOUT", "600"))
+# 本地模型（尤其 R1 这类）会先写思考，预算给小了正文就没了
+LOCAL_MAX_TOKENS = int(os.getenv("PEINI_LOCAL_MAX_TOKENS", "2000"))
 MAX_TURNS = 16
 MAX_TOKENS = 800
 TEMPERATURE = 0.8

@@ -803,6 +803,39 @@ def register(app):
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+    # ===== 模型来源：云端 / 本地 =====
+    @app.get("/api/model_source")
+    def _get_model_source(u: str = ""):
+        try:
+            from core import model_src
+            from core import client as _cli
+            src = model_src.get_source(u)
+            _cli.set_source(src)
+            return {"ok": True, "source": src, "info": _cli.describe()}
+        except Exception as e:
+            return {"ok": False, "source": "cloud", "error": str(e)}
+
+    @app.post("/api/model_source")
+    async def _set_model_source(request: Request):
+        try:
+            body = await request.json()
+            u = (body.get("u") or "").strip()
+            src = (body.get("source") or "").strip().lower()
+            if not u or src not in ("cloud", "local"):
+                return {"ok": False, "error": "参数不对"}
+            from core import model_src
+            from core import client as _cli
+            model_src.set_source(u, src)
+            _cli.set_source(src)
+            # 切换是"发生过的选择"，留一条里程碑
+            try:
+                repo.add_milestone(u, "*", "model_" + src, "模型改成本地" if src == "local" else "模型改回云端")
+            except Exception:
+                pass
+            return {"ok": True, "source": src, "info": _cli.describe()}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
     @app.get("/api/notice")
     def _notice():
         """启动警告：要不要显示 + 内容。"""

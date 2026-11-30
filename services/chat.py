@@ -180,6 +180,14 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
         return
     combined = "\n".join(msgs)
 
+    # ===== 模型来源：云端 / 本地（按用户存的，一次请求设一次）=====
+    try:
+        from core import model_src
+        from core import client as _client_mod
+        _client_mod.set_source(model_src.get_source(user_id))
+    except Exception as _e:
+        print(f"[模型来源] 设置失败，用云端：{_e}", flush=True)
+
     # ===== 权限：被停用的账号不回复 =====
     # 只拦 banned，普通用户的功能保持完整（原则：用额度控成本，不用权限锁功能）
     user = repo.get_or_create_user(user_id)
@@ -294,6 +302,15 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
     ms_prompt = milestones.build_prompt(new_milestones)
     if ms_prompt:
         messages.append({"role": "system", "content": ms_prompt})
+
+    # ===== 战术对策：奥菲丝专属，别的角色零开销 =====
+    try:
+        from core import tactics
+        tp = tactics.build_prompt(persona)
+        if tp:
+            messages.append({"role": "system", "content": tp})
+    except Exception as _e:
+        print(f"[战术对策] 跳过：{_e}", flush=True)
 
     # ===== 彩蛋：小暖 =====
     # 只触发一次。用 hidden: 前缀存标记，纪念页会过滤掉，不会多出一张卡片。

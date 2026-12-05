@@ -54,7 +54,7 @@
 ## 缺失说明
 
 导出记录不完整：删过一个会话，2026-09-22 到 09-29 之间有断层，
-另有若干版本只留下了片段（见 ../早期小暖_还原 里的 817 个代码块）。
+另有若干版本只留下了片段（本地另存了 817 个代码块，未入库）。
 
 `v04` 起行数骤降，是因为从单文件拆成了多文件，单块不再是完整工程。
 
@@ -73,3 +73,17 @@ python v01_20260921_063659.py
 ## 许可
 
 个人项目存档，非商业使用。
+
+## 备注：Gradio 5 的原始版
+
+`gradio5/v01_原始版_gradio5.py` 是首版**一字未改**的存档，配 `gradio5/说明.txt`。
+
+要用 5.x 才能原样跑：
+
+```bash
+python -m venv venv
+venv\Scripts\pip install "gradio==5.50.0" openai python-dotenv
+venv\Scripts\python gradio5/v01_原始版_gradio5.py
+```
+
+Gradio 6 上那句 `gr.Chatbot(type="messages")` 会报错，删掉 `type` 参数即可。

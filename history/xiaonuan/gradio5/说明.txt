@@ -1,0 +1,10 @@
+这一份是 2026-09-21 06:36 的首版，一字未改。
+
+它写于 Gradio 5 时代，要用 5.x 才能原样运行：
+
+    python -m venv venv
+    venv\Scripts\pip install "gradio==5.50.0" openai python-dotenv
+    venv\Scripts\python v01_原始版_gradio5.py
+
+在 Gradio 6 上会报错，原因是 gr.Chatbot(type="messages") 的 type 参数已被移除。
+6 上的改法见 versions/v01_20260921_063659.py 的说明（删掉 type 即可）。

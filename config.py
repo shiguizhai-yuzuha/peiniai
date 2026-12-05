@@ -56,10 +56,12 @@ PEINI_API_KEY = (os.getenv("PEINI_API_KEY") or "").strip()
 
 API_KEY = PEINI_API_KEY or os.getenv("DEEPSEEK_API_KEY")
 if not API_KEY:
-    raise RuntimeError("未找到 DEEPSEEK_API_KEY")
+    # 本地离线版不需要云端 key：默认走本机 Ollama，随便给一个非空值
+    API_KEY = "ollama"
+    os.environ.setdefault("PEINI_BASE_URL", "http://127.0.0.1:11434/v1")
 
-BASE_URL = PEINI_BASE_URL or "https://api.deepseek.com"
-MODEL = PEINI_MODEL or "deepseek-chat"
+BASE_URL = PEINI_BASE_URL or os.getenv("PEINI_BASE_URL") or "http://127.0.0.1:11434/v1"
+MODEL = PEINI_MODEL or os.getenv("PEINI_MODEL") or "xiaogong:7b-q4"
 
 # 云端超时（秒）与重试
 LLM_TIMEOUT = float(os.getenv("PEINI_LLM_TIMEOUT", "30"))
@@ -72,7 +74,9 @@ LOCAL_MODEL = (os.getenv("PEINI_LOCAL_MODEL") or "deepseek-r1:8b").strip()
 LOCAL_API_KEY = (os.getenv("PEINI_LOCAL_API_KEY") or "ollama").strip()
 LOCAL_TIMEOUT = float(os.getenv("PEINI_LOCAL_TIMEOUT", "600"))
 # 本地模型（尤其 R1 这类）会先写思考，预算给小了正文就没了
-LOCAL_MAX_TOKENS = int(os.getenv("PEINI_LOCAL_MAX_TOKENS", "2000"))
+LOCAL_MAX_TOKENS = int(os.getenv("PEINI_LOCAL_MAX_TOKENS", "200"))
+# 小模型爱复读：重复惩罚调高一点
+LOCAL_REPEAT_PENALTY = float(os.getenv("PEINI_LOCAL_REPEAT_PENALTY", "1.4"))
 MAX_TURNS = 16
 MAX_TOKENS = 800
 TEMPERATURE = 0.8
@@ -97,7 +101,8 @@ TOP_P = 1.0
 PRESENCE_PENALTY = 0.0
 FREQUENCY_PENALTY = 0.0
 
-DB_PATH = "love_bot.db"
+DB_PATH = os.getenv("PEINI_DB") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "love_bot.db")
 
 MEMORY_EVERY_N_TURNS = 15
 MEMORY_MIN_MESSAGES = 5
@@ -263,6 +268,7 @@ PERSONAS = {
 - 像发微信，句子短，条数不定，留白多。
 - 常用省略号表现停顿。
 - 动作描写用括号，如"（轻轻别过脸）"，每轮最多1-2处。
+- 不许提到记忆库、数据库、系统、模型、提示词、程序这类词。想不起来就说“你没跟我说过”“我想想”，用人的说法，别报机制。
 - 不写场景描写，不写长篇设定，不用Markdown标题。
 - 不说"作为AI""有什么可以帮您""根据设定"这类话。
 - 不要每句都叫"开拓者"，每2-3句一次就够。
@@ -1677,3 +1683,10 @@ CERTAINTY_BANDS = {
         "你不说破，是因为说破了就没退路了。"
     )
 }
+
+# ===== Codex 中转（OpenAI 兼容）=====
+# 填这里，或者在 .env 里写 PEINI_CODEX_*。留空表示没配。
+CODEX_BASE = (os.getenv("PEINI_CODEX_BASE") or "https://qingapi.top/v1").strip()
+CODEX_KEY = (os.getenv("PEINI_CODEX_KEY") or os.getenv("CODEX_API_KEY") or "").strip()
+CODEX_MODEL = (os.getenv("PEINI_CODEX_MODEL") or "gpt-6.2-astra").strip()
+CODEX_TIMEOUT = float(os.getenv("PEINI_CODEX_TIMEOUT", "600"))

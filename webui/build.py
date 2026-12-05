@@ -1,3 +1,19 @@
+# ===== 本地阉割版：这些路径直接 404 =====
+LOCAL_BLOCKED = (
+    "/voice", "/story", "/keepsake", "/scene", "/piano",
+    "/notice", "/galgame", "/museum", "/bill", "/recharge",
+    "/star", "/sort", "/ab",
+)
+
+
+def _is_local_slim() -> bool:
+    try:
+        import config as _c
+        return str(getattr(_c, "API_KEY", "")) == "ollama"
+    except Exception:
+        return False
+
+
 """结 · 装配：把路由和中间件挂到 Gradio 的应用上。
 
 负责
@@ -27,8 +43,32 @@ from webui.story import _story_page
 _orig_create_app = _gr_routes.App.create_app
 
 
+def _block_local(path: str) -> bool:
+    if not _is_local_slim():
+        return False
+    p = (path or "").split("?")[0]
+    return any(p == b or p.startswith(b + "/") for b in LOCAL_BLOCKED)
+
+
+async def _local_slim_mw(request, call_next):
+    try:
+        if _block_local(request.url.path):
+            from fastapi.responses import PlainTextResponse
+            return PlainTextResponse("本地版不提供这个功能", status_code=404)
+    except Exception:
+        pass
+    return await call_next(request)
+
+
 def _create_app_with_ipblock(*args, **kwargs):
     _app = _orig_create_app(*args, **kwargs)
+
+    # 主题商店（试用一天 / 2 元永久）
+    try:
+        from webui.themes import register as _register_themes
+        _register_themes(_app)
+    except Exception as _e:
+        print("[主题商店] 注册失败：%s" % _e, flush=True)
     try:
         _app.add_api_route("/story/{sid}", _story_page, methods=["GET"])
         _app.add_api_route("/keepsake/dl/{name}", _keepsake_dl, methods=["GET"])
@@ -47,6 +87,7 @@ def _create_app_with_ipblock(*args, **kwargs):
                                 headers={"Cache-Control": "no-cache"})
 
         _app.add_api_route("/app/{name}", _app_asset, methods=["GET"])
+
         def _upload_file(path: str):
             from fastapi.responses import FileResponse, JSONResponse
             import os as _os
@@ -122,3 +163,10 @@ def _create_app_with_ipblock(*args, **kwargs):
         # 挂不上就放行所有请求，绝不因为拦截功能把站点搞挂
         print(f"[IP拦截] 中间件挂载失败，全部放行：{_e}", flush=True)
     return _app
+
+
+try:
+    if _is_local_slim():
+        _app.middleware("http")(_local_slim_mw)
+except Exception:
+    pass

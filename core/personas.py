@@ -197,9 +197,24 @@ def list_builtin():
     return list(PERSONAS.keys())
 
 
+# 本地版只留这几个角色：模型小，人设太多只会更慢更散
+_LOCAL_KEEP = ("流萤", "阮梅", "浮波柚叶")
+
+
+def _local_mode() -> bool:
+    try:
+        import config as _c
+        return str(getattr(_c, "API_KEY", "")) == "ollama"
+    except Exception:
+        return False
+
+
 def list_for_user(user_id):
     """返回 [(显示名, key), ...] —— 内置在前，私有在后。"""
-    out = [(p, p) for p in list_builtin()]
+    builtin = list_builtin()
+    if _local_mode():
+        builtin = [p for p in builtin if p in _LOCAL_KEEP]
+    out = [(p, p) for p in builtin]
     if user_id:
         try:
             from db import repository as repo

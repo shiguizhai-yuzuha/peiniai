@@ -137,10 +137,20 @@ def register(app):
         try:
             import app as _A
             imgs = d.get("images") or []
-            last = None
-            for out in _A.respond(message, history, user_id, session_id, persona, None,
-                                  attachments=imgs):
-                last = out
+
+            # respond() 是阻塞生成器，直接在 async 里跑会把事件循环占住，
+            # 导致并发请求被串行化 —— 连发的 5 秒缓冲就永远合并不了。
+            # 丢到线程池里跑，几条请求才能真正在缓冲窗口内重叠。
+            from starlette.concurrency import run_in_threadpool
+
+            def _run():
+                last_out = None
+                for out in _A.respond(message, history, user_id, session_id, persona, None,
+                                      attachments=imgs):
+                    last_out = out
+                return last_out
+
+            last = await run_in_threadpool(_run)
             if last is None:
                 return {"ok": False, "error": "没有回复"}
 
@@ -804,16 +814,60 @@ def register(app):
             return {"ok": False, "error": str(e)}
 
     # ===== 模型来源：云端 / 本地 =====
+    def _local_only() -> bool:
+        """本地推理版：不暴露云端这个选项。"""
+        try:
+            import config as _c
+            return (str(getattr(_c, "API_KEY", "")) == "ollama"
+                    or "127.0.0.1" in str(getattr(_c, "BASE_URL", "")))
+        except Exception:
+            return False
+
+    def _local_models():
+        """问 Ollama 有哪些本地模型；连不上就返回空表（不报错）。"""
+        try:
+            import json as _json
+            import urllib.request as _ur
+            with _ur.urlopen("http://127.0.0.1:11434/api/tags", timeout=2) as r:
+                tags = _json.loads(r.read().decode("utf-8")).get("models") or []
+            names = [m.get("name") for m in tags if m.get("name")]
+            if _local_only():
+                # 本地推理版只给魈公引擎，别的模型不露出来
+                names = [n for n in names if n.startswith("xiaogong:")]
+            return names
+        except Exception:
+            return []
+
     @app.get("/api/model_source")
     def _get_model_source(u: str = ""):
         try:
             from core import model_src
             from core import client as _cli
             src = model_src.get_source(u)
+            models = _local_models()
+            if _local_only():
+                # 本地推理版：不给云端这个选项
+                if not str(src).startswith("local"):
+                    src = "local:" + (models[0] if models else "xiaogong:7b-q4")
+                    model_src.set_source(u, src)
+                _cli.set_source(src)
+                try:
+                    _cx = getattr(_cli, "codex_client", None) is not None
+                except Exception:
+                    _cx = False
+                return {"ok": True, "source": src, "models": models,
+                        "info": _cli.describe(), "cloud_allowed": False,
+                        "codex_allowed": _cx}
             _cli.set_source(src)
-            return {"ok": True, "source": src, "info": _cli.describe()}
+            try:
+                _codex_ok = getattr(_cli, "codex_client", None) is not None
+            except Exception:
+                _codex_ok = False
+            return {"ok": True, "source": src, "models": models,
+                    "info": _cli.describe(), "cloud_allowed": True,
+                    "codex_allowed": _codex_ok}
         except Exception as e:
-            return {"ok": False, "source": "cloud", "error": str(e)}
+            return {"ok": False, "source": "cloud", "models": [], "error": str(e)}
 
     @app.post("/api/model_source")
     async def _set_model_source(request: Request):
@@ -821,8 +875,13 @@ def register(app):
             body = await request.json()
             u = (body.get("u") or "").strip()
             src = (body.get("source") or "").strip().lower()
-            if not u or src not in ("cloud", "local"):
+            raw = (body.get("source") or "").strip()
+            ok_src = raw in ("cloud", "local", "codex") or raw.startswith("local:")
+            if _local_only() and raw == "cloud":
+                return {"ok": False, "error": "本地推理版不支持云端"}
+            if not u or not ok_src:
                 return {"ok": False, "error": "参数不对"}
+            src = raw
             from core import model_src
             from core import client as _cli
             model_src.set_source(u, src)
@@ -832,7 +891,7 @@ def register(app):
                 repo.add_milestone(u, "*", "model_" + src, "模型改成本地" if src == "local" else "模型改回云端")
             except Exception:
                 pass
-            return {"ok": True, "source": src, "info": _cli.describe()}
+            return {"ok": True, "source": src, "models": _local_models(), "info": _cli.describe()}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 

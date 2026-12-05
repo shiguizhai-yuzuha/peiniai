@@ -6,6 +6,25 @@ PRICE_INPUT = 4.0
 PRICE_OUTPUT = 16.0
 PRICE_PER_IMAGE = 0.05      # 每张图额外扣 5 分
 
+# 按「句」计费（一次回复算一句）
+PRICE_PER_TURN_CLOUD = 0.01   # 1 元 = 100 句
+PRICE_PER_TURN_CODEX = 0.02   # 1 元 = 50 句（中转更贵、且不稳定）
+
+
+def turn_price(source: str) -> float:
+    return PRICE_PER_TURN_CODEX if str(source or "").lower() == "codex" else PRICE_PER_TURN_CLOUD
+
+
+def charge_turn(user_id: str, source: str = "cloud") -> float:
+    fee = turn_price(source)
+    repo.update_balance(user_id, -fee)
+    return fee
+
+
+def refund(user_id: str, amount: float) -> float:
+    repo.update_balance(user_id, abs(amount))
+    return abs(amount)
+
 
 def calc_cost(prompt_tokens: int, completion_tokens: int) -> float:
     return (
@@ -35,5 +54,15 @@ def charge_yuan(user_id: str, amount: float):
 
 
 def has_balance(user_id: str, minimum: float = 0.01) -> bool:
+    # 本地模式不收费：key 是 ollama / 没配云端 key 时直接放行
+    try:
+        import config as _c
+        if str(getattr(_c, "API_KEY", "")) == "ollama":
+            return True
+        _base = str(getattr(_c, "BASE_URL", "") or "")
+        if "127.0.0.1" in _base or "localhost" in _base:
+            return True
+    except Exception:
+        pass
     user = repo.get_or_create_user(user_id)
     return user.get("balance", 0) >= minimum

@@ -12,6 +12,7 @@ from config import (
     MINOR_PROMPT,
     QUENCH_ENABLED,
 )
+from core import humanize
 from core import client, memory, certainty, stage, promises, relationship, milestones, permissions
 from core import mode as mode_mod
 from core import deai
@@ -117,11 +118,26 @@ def _cut_point(buf: str) -> int:
     return -1
 
 
+def _split_by_sentence(text: str, max_chunks: int = 3) -> list:
+    """模型没吐 <msg> 时的兜底：按句号/问号/省略号切成 2–3 条，保住气泡节奏。"""
+    raw = re.split(r"(?<=[。！？!?…])", text)
+    raw = [p.strip() for p in raw if p.strip()]
+    if len(raw) <= 1:
+        return [text]
+    if len(raw) > max_chunks:
+        raw = raw[:max_chunks - 1] + ["".join(raw[max_chunks - 1:])]
+    return raw
+
+
 def split_chunks(text: str, max_chunks: int = 4, merge: bool = True) -> list:
+    has_tag = "<msg>" in text or "</msg>" in text
     parts = re.split(r"\s*</?msg>\s*", text)
     parts = [p.strip() for p in parts if p.strip()]
     if not parts:
         return [text]
+    if not has_tag:
+        # 本地小模型不会写 <msg>：按句子切，别让它一次吐一大段
+        parts = _split_by_sentence(text, max_chunks)
     if len(parts) > max_chunks:
         parts = parts[:max_chunks - 1] + [" ".join(parts[max_chunks - 1:])]
 
@@ -360,6 +376,21 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
             print(f"[图片] 处理失败，退回纯文本：{_e}", flush=True)
             _use_vision = False
 
+    # ===== 看图必须走云端（图片理解只有 deepseek 支持，中转没有）=====
+    if _use_vision:
+        try:
+            from core import client as _cv
+            if _cv.get_source() != "cloud":
+                print("[图片] 本轮改走云端（Codex/本地看图不支持）", flush=True)
+                _cv.set_source("cloud")
+                _vision_forced_cloud = True
+            else:
+                _vision_forced_cloud = False
+        except Exception:
+            _vision_forced_cloud = False
+    else:
+        _vision_forced_cloud = False
+
     if _vision_note:
         messages.append({"role": "system", "content":
             "[系统] 他发了一张图。你看到的是：\n" + _vision_note +
@@ -426,15 +457,44 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
     _freq, _pres = voice_cfg.penalties_of(_voice)
     _PLAIN_ON[0] = voice_cfg.plain_on(_voice)
 
+    def _stream_once():
+        return client.stream_chat(
+            messages,
+            temperature=_temp,
+            max_tokens=_cap,
+            frequency_penalty=_freq,
+            presence_penalty=_pres,
+            model=("deepseek-flash" if _use_vision else None),
+            extra_body=({"thinking": {"type": "disabled"}} if _use_vision else None))
+
     try:
-        for delta_text, u in client.stream_chat(
-                messages,
-                temperature=_temp,
-                max_tokens=_cap,
-                frequency_penalty=_freq,
-                presence_penalty=_pres,
-                model=("deepseek-flash" if _use_vision else None),
-                extra_body=({"thinking": {"type": "disabled"}} if _use_vision else None)):
+        _src_try = ""
+        try:
+            from core import client as _c0
+            _src_try = _c0.get_source()
+        except Exception:
+            _src_try = "cloud"
+        _stream = _stream_once()
+        try:
+            _first_item = next(_stream)
+        except StopIteration:
+            _first_item = None
+        except Exception as _e0:
+            # Codex 中转不稳：退回 DeepSeek，本次不扣费
+            if _src_try == "codex":
+                print(f"[兜底] Codex 失败（{type(_e0).__name__}），改用云端", flush=True)
+                try:
+                    from core import client as _c1
+                    _c1.set_source("cloud")
+                except Exception:
+                    pass
+                _stream = _stream_once()
+                _first_item = next(_stream, None)
+                yield "（中转有点不稳，这条我先用云端回你）", ""
+            else:
+                raise
+        from itertools import chain
+        for delta_text, u in chain([_first_item] if _first_item else [], _stream):
             if u:
                 usage = u
             if not delta_text:
@@ -469,6 +529,7 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
                 seg = clean_output(buffer[:cut])
                 buffer = buffer[cut:]
                 seg = re.sub(r"</?msg>", "", seg).strip()
+                seg = humanize.scrub(seg)
                 if not seg:
                     continue
                 if not _has_word(seg):
@@ -495,7 +556,7 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
 
     # 收尾：把最后没发完的那点尾巴发出去（顺便去掉可能残留的半个标签）
     tail = re.sub(r"<[a-zA-Z/]{0,5}$", "", buffer)
-    tail = clean_output(tail)
+    tail = humanize.scrub(clean_output(tail))
     if tail and not _has_word(tail):
         tail = ""
     if tail:
@@ -540,10 +601,20 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
         except Exception as _e:
             print(f"[计费] 图片扣费失败：{_e}", flush=True)
 
+    # 按句计费：Codex 一句 0.02，其它一句 0.01
+    _src_now = ""
+    try:
+        from core import client as _client_now
+        _src_now = _client_now.get_source()
+    except Exception:
+        _src_now = "cloud"
+    if not quota["minor"]:
+        try:
+            _fee = billing.charge_turn(user_id, _src_now)
+            print(f"[计费] 一句（{_src_now}）扣 {_fee:.2f} 元", flush=True)
+        except Exception as _e:
+            print(f"[计费] 扣费失败：{_e}", flush=True)
     if usage:
-        # 未成年不扣钱，只记 token 统计
-        if not quota["minor"]:
-            billing.charge(user_id, usage.prompt_tokens, usage.completion_tokens)
         repo.add_tokens(user_id, usage.total_tokens)
 
     # 未成年：用掉本周配额（按她这次发了几条算）

@@ -1,10 +1,39 @@
 from contextvars import ContextVar
 
 from openai import OpenAI
-from config import (API_KEY, BASE_URL, MODEL, MAX_TOKENS, TEMPERATURE,
-                    TOP_P, PRESENCE_PENALTY, FREQUENCY_PENALTY,
-                    LLM_TIMEOUT, LLM_RETRIES,
-                    LOCAL_BASE_URL, LOCAL_MODEL, LOCAL_API_KEY, LOCAL_TIMEOUT, LOCAL_MAX_TOKENS)
+try:
+    from config import (API_KEY, BASE_URL, MODEL, MAX_TOKENS, TEMPERATURE,
+                        TOP_P, PRESENCE_PENALTY, FREQUENCY_PENALTY,
+                        LLM_TIMEOUT, LLM_RETRIES,
+                        LOCAL_BASE_URL, LOCAL_MODEL, LOCAL_API_KEY, LOCAL_TIMEOUT, LOCAL_MAX_TOKENS, LOCAL_REPEAT_PENALTY,
+                        CODEX_BASE, CODEX_KEY, CODEX_MODEL, CODEX_TIMEOUT)
+except ImportError:
+    # 老版本 config 可能没有这些名字，逐个兜底，别让整个服务起不来
+    import config as _cfg
+
+    def _c(name, default=None):
+        return getattr(_cfg, name, default)
+
+    API_KEY = _c("API_KEY", "")
+    BASE_URL = _c("BASE_URL", "https://api.deepseek.com")
+    MODEL = _c("MODEL", "deepseek-chat")
+    MAX_TOKENS = _c("MAX_TOKENS", 300)
+    TEMPERATURE = _c("TEMPERATURE", 1.0)
+    TOP_P = _c("TOP_P", 1.0)
+    PRESENCE_PENALTY = _c("PRESENCE_PENALTY", 0.0)
+    FREQUENCY_PENALTY = _c("FREQUENCY_PENALTY", 0.0)
+    LLM_TIMEOUT = _c("LLM_TIMEOUT", 60)
+    LLM_RETRIES = _c("LLM_RETRIES", 2)
+    LOCAL_BASE_URL = _c("LOCAL_BASE_URL", "http://127.0.0.1:11434/v1")
+    LOCAL_MODEL = _c("LOCAL_MODEL", "qwen2.5:7b")
+    LOCAL_API_KEY = _c("LOCAL_API_KEY", "ollama")
+    LOCAL_TIMEOUT = _c("LOCAL_TIMEOUT", 600)
+    LOCAL_MAX_TOKENS = _c("LOCAL_MAX_TOKENS", 200)
+    LOCAL_REPEAT_PENALTY = _c("LOCAL_REPEAT_PENALTY", 1.1)
+    CODEX_BASE = _c("CODEX_BASE", "https://qingapi.top/v1")
+    CODEX_KEY = _c("CODEX_KEY", "")
+    CODEX_MODEL = _c("CODEX_MODEL", "gpt-6.2-astra")
+    CODEX_TIMEOUT = _c("CODEX_TIMEOUT", 600)
 
 # 两个客户端，常驻；按当前请求的来源挑一个。
 cloud_client = OpenAI(
@@ -21,6 +50,16 @@ local_client = OpenAI(
     max_retries=0,              # 本地重试只是让用户多等一遍
 )
 
+# Codex 中转（OpenAI 兼容）：只在配了 key 时可用
+codex_client = None
+if CODEX_KEY:
+    codex_client = OpenAI(
+        api_key=CODEX_KEY,
+        base_url=CODEX_BASE,
+        timeout=CODEX_TIMEOUT,
+        max_retries=1,
+    )
+
 # 兼容旧名字：默认指向云端
 client = cloud_client
 
@@ -28,8 +67,18 @@ _source = ContextVar("peini_model_source", default="cloud")
 
 
 def set_source(src: str) -> None:
-    """一次请求进来时设一下，后续所有调用都跟着走。"""
-    _source.set("local" if (src or "").strip().lower() == "local" else "cloud")
+    """一次请求进来时设一下，后续所有调用都跟着走。
+
+    取值：cloud / local / local:<模型名>
+    """
+    raw = (src or "").strip()
+    low = raw.lower()
+    if low == "codex" and codex_client is not None:
+        _source.set("codex")
+    elif low == "local" or low.startswith("local:"):
+        _source.set(raw if low.startswith("local:") else "local")
+    else:
+        _source.set("cloud")
 
 
 def get_source() -> str:
@@ -37,9 +86,16 @@ def get_source() -> str:
 
 
 def _pick(src: str | None = None):
-    s = (src or _source.get() or "cloud").strip().lower()
-    if s == "local":
+    """返回 (客户端, 模型名)。src 支持 local:<模型名>。"""
+    s = (src or _source.get() or "cloud").strip()
+    low = s.lower()
+    if low == "codex" and codex_client is not None:
+        return codex_client, CODEX_MODEL
+    if low == "local":
         return local_client, LOCAL_MODEL
+    if low.startswith("local:"):
+        name = s.split(":", 1)[1].strip()
+        return local_client, (name or LOCAL_MODEL)
     return cloud_client, MODEL
 
 
@@ -62,8 +118,11 @@ def stream_chat(messages, temperature=None, max_tokens=None,
     _p = PRESENCE_PENALTY if presence_penalty is None else presence_penalty
 
     cli, default_model = _pick(source)
-    if (source or _source.get()) == "local" and max_tokens is None:
-        _m = LOCAL_MAX_TOKENS          # 本地留足预算，别让思考吃光
+    _is_local = str(source or _source.get()).lower().startswith("local")
+    if _is_local and max_tokens is None:
+        _m = LOCAL_MAX_TOKENS          # 本地别让思考/复读吃光
+    if _is_local and not extra_body:
+        extra_body = {"repeat_penalty": LOCAL_REPEAT_PENALTY}
 
     stream = cli.chat.completions.create(
         model=model or default_model,
@@ -133,8 +192,11 @@ def stream_chat_ex(messages, temperature=None, max_tokens=None,
     _m = MAX_TOKENS if max_tokens is None else max_tokens
 
     cli, default_model = _pick(source)
-    if (source or _source.get()) == "local" and max_tokens is None:
-        _m = LOCAL_MAX_TOKENS          # 本地留足预算，别让思考吃光
+    _is_local = str(source or _source.get()).lower().startswith("local")
+    if _is_local and max_tokens is None:
+        _m = LOCAL_MAX_TOKENS          # 本地别让思考/复读吃光
+    if _is_local and not extra_body:
+        extra_body = {"repeat_penalty": LOCAL_REPEAT_PENALTY}
 
     stream = cli.chat.completions.create(
         model=model or default_model,

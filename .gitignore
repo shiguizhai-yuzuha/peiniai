@@ -83,3 +83,11 @@ who.py
 stats.py
 test_api.py
 v2.py
+
+# 本地数据与模型产物（不进仓库）
+data/
+Modelfile*
+*.log
+*.logcd
+_prompt_review.txt
+uploads/

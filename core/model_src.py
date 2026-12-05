@@ -20,7 +20,8 @@ import threading
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "love_bot.db")
 
-SOURCES = ("cloud", "local")
+SOURCES = ("cloud", "local", "codex")
+# 允许带具体模型名：local:<ollama 里的模型名>，例如 local:qwen2.5:3b
 DEFAULT_SOURCE = os.getenv("PEINI_MODEL_SOURCE", "cloud").strip().lower()
 if DEFAULT_SOURCE not in SOURCES:
     DEFAULT_SOURCE = "cloud"
@@ -31,8 +32,19 @@ _ready = False
 
 
 def normalize(src: str | None) -> str:
-    s = (src or "").strip().lower()
-    return s if s in SOURCES else DEFAULT_SOURCE
+    """cloud / local / local:<模型名>，其它一律回默认。"""
+    raw = (src or "").strip()
+    low = raw.lower()
+    if low == "cloud":
+        return "cloud"
+    if low == "codex":
+        return "codex"
+    if low == "local":
+        return "local"
+    if low.startswith("local:"):
+        name = raw.split(":", 1)[1].strip()
+        return ("local:" + name) if name else "local"
+    return DEFAULT_SOURCE
 
 
 def _ensure_table(conn) -> None:
@@ -69,8 +81,10 @@ def get_source(user_id: str) -> str:
                 ).fetchone()
             finally:
                 conn.close()
-        if row and row[0] in SOURCES:
-            src = row[0]
+        if row and row[0]:
+            got = row[0].strip()
+            if got in SOURCES or got.startswith("local:"):
+                src = got
     except Exception as e:
         print(f"[模型来源] 读取失败，按默认：{e}", flush=True)
     src = src or DEFAULT_SOURCE

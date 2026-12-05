@@ -146,6 +146,15 @@ def _broken_count(user_id, persona, days=7):
         return 0, days
 
 
+def _local_mode() -> bool:
+    """本地模型（阉割模式）：少塞记忆、少带历史，不然会复读、破功。"""
+    try:
+        from core import client as _cli
+        return str(_cli.get_source() or "").lower().startswith("local")
+    except Exception:
+        return False
+
+
 def build_messages(user_id: str, persona: str, time_ctx: dict = None,
                    prev_emotion: float = None, user_text: str = "") -> list:
     user = repo.get_or_create_user(user_id)
@@ -251,8 +260,11 @@ def build_messages(user_id: str, persona: str, time_ctx: dict = None,
     #    永久：用户锁定的 + 名字/态度这类，永远在
     #    近期：昨天的日记（下面 6.55 注入）
     #    相关：用他这句话去全部原文里搜（recall）
-    _pinned = repo.get_memories_pinned(user_id, persona, limit=MEMORY_PINNED_MAX)
-    _rest = max(0, MEMORY_INJECT_LIMIT - len(_pinned))
+    _local = _local_mode()
+    _pin_max = 2 if _local else MEMORY_PINNED_MAX
+    _inj_max = 4 if _local else MEMORY_INJECT_LIMIT
+    _pinned = repo.get_memories_pinned(user_id, persona, limit=_pin_max)
+    _rest = max(0, _inj_max - len(_pinned))
     _normal = repo.get_memories_normal(user_id, persona, limit=_rest)
     memories = _pinned + _normal
     if memories:
@@ -406,7 +418,8 @@ def build_messages(user_id: str, persona: str, time_ctx: dict = None,
                              "content": (_title + "\n\n" + _txt) if _title else _txt})
 
     # 7) 最近对话
-    recent = repo.get_recent_messages(user_id, persona, limit=MAX_TURNS * 2)
+    _turns = 3 if _local else MAX_TURNS      # 本地只带最近 3 轮
+    recent = repo.get_recent_messages(user_id, persona, limit=_turns * 2)
     _is_first_turn = len(recent) <= 1      # 这时候他刚发的第一句已经入库了
     for m in recent:
         messages.append({"role": m["role"], "content": m["content"]})

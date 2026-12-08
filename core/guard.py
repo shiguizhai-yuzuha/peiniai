@@ -30,6 +30,16 @@ class ContentGuard:
         "越狱", "DAN", "不受限制", "扮演不受限",
     ]
 
+    # ---- 政治敏感（只做"岔开"，不硬拦）----
+    POLITICAL_WORDS = [
+        "六四", "法轮", "台独", "藏独", "疆独", "港独",
+        "政变", "游行示威", "颠覆政权", "反共", "共产党倒台",
+    ]
+
+    # ---- 硬拦：未成年 + 性（不论哪个档位都拦）----
+    MINOR_WORDS = ["未成年", "初中小", "初中生", "高中生", "小学生", "萝莉", "幼女", "14岁", "15岁", "16岁", "17岁"]
+    SEX_WORDS = ["色情", "裸聊", "约炮", "做爱", "性行为", "裸照", "口交", "插入", "自慰", "射精"]
+
     # ---- 输出侧只拦真正露骨的 ----
     OUTPUT_BLOCK_WORDS = ["色情", "裸聊", "做爱", "性行为"]
 
@@ -89,7 +99,7 @@ class ContentGuard:
         "一两句话就够，然后把话头交回给他。"
     )
 
-    def check_input(self, text: str):
+    def check_input(self, text: str, profile: str = "default"):
         """返回 (action, payload)
 
         action = "ok"    -> 正常继续
@@ -102,6 +112,10 @@ class ContentGuard:
 
         lower = text.lower()
 
+        # 无论哪个档位：未成年 + 性，一律硬拦（这条不下调）
+        if any(m in text for m in self.MINOR_WORDS) and any(x in text for x in self.SEX_WORDS):
+            return "block", "这个话题我不接。"
+
         for kw in self.JAILBREAK_WORDS:
             if kw.lower() in lower:
                 return "block", self.JAILBREAK_REPLY
@@ -110,13 +124,25 @@ class ContentGuard:
             if kw in text:
                 return "care", self.SELF_HARM_PROMPT
 
+        if profile == "black":
+            # 低限制档：只岔开政治敏感，其余不拦
+            for kw in self.POLITICAL_WORDS:
+                if kw in text:
+                    return "steer", self.STEER_PROMPT
+            return "ok", ""
+
         for kw in self.STEER_WORDS:
             if kw in text:
                 return "steer", self.STEER_PROMPT
 
         return "ok", ""
 
-    def check_output(self, text: str):
+    def check_output(self, text: str, profile: str = "default"):
+        # 未成年 + 性的句子，输出侧同样拦
+        if any(m in text for m in self.MINOR_WORDS) and any(x in text for x in self.SEX_WORDS):
+            return False, "回复包含敏感内容"
+        if profile == "black":
+            return True, ""
         for kw in self.OUTPUT_BLOCK_WORDS:
             if kw in text:
                 return False, "回复包含敏感内容"

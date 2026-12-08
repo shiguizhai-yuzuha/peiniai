@@ -182,6 +182,16 @@ def _days_since(ts) -> int:
         return 0
 
 
+def _cur_src() -> str:
+    """当前这一轮用的是哪个来源：cloud / local / black"""
+    try:
+        from core import client as _c
+        _s = str(_c.get_source()).lower()
+        return "black" if _s.startswith("codex") else ("local" if _s.startswith("local") else "cloud")
+    except Exception:
+        return "cloud"
+
+
 def handle_message(user_id: str, session_id: str, message, persona: str, reply_to=None, attachments=None):
     """message 可以是字符串，也可以是列表（同一轮连发的几条）。
 
@@ -217,7 +227,16 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
     # 注意：用户没设免打扰时，这里什么都不做。
     quiet_now = sleep_mod.in_quiet_hours(user)
 
-    action, payload = guard.check_input(combined)
+    _guard_profile = "default"
+    try:
+        from core import client as _cg0
+        _guard_profile = "black" if _cg0.get_source() == "codex" else "default"
+    except Exception:
+        pass
+
+    action, payload = guard.check_input(combined, _guard_profile)
+
+
     if action == "block":
         yield payload, ""
         return
@@ -244,7 +263,8 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
         # 只有第一条带上引用关系
         repo.save_message(session_id, user_id, persona, "user", m,
                           reply_to=(reply_to if _i == 0 else None),
-                          attachments=(attachments if _i == 0 else None))
+                          attachments=(attachments if _i == 0 else None),
+                          origin=_cur_src())
 
     char = repo.get_character_state(user_id, persona)
     prev_emotion = char.get("emotion_score", 0) or 0
@@ -445,6 +465,13 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
         messages.append({"role": "system", "content": MINOR_PROMPT})
         print(f"[未成年] user={user_id[:8]} 本周 {quota['used']}/{quota['limit']}，锁恋爱线", flush=True)
 
+    # 档位：BLACK（无限制档）只查政治敏感与自伤
+    try:
+        from core import client as _cg
+        _guard_profile = "black" if _cg.get_source() == "codex" else "default"
+    except Exception:
+        _guard_profile = "default"
+
     partial = ""      # 完整原文（含 <msg>，要入库）
     usage = None
     buffer = ""       # 待发送的缓冲（已去掉分隔标签）
@@ -506,7 +533,7 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
             buffer += delta_text.replace("</msg>", "")
 
             # 敏感词：边流边查。命中时这一段还没发出去，来得及拦
-            ok_now, _ = guard.check_output(partial)
+            ok_now, _ = guard.check_output(partial, _guard_profile)
             if not ok_now:
                 blocked = True
                 break
@@ -581,7 +608,8 @@ def handle_message(user_id: str, session_id: str, message, persona: str, reply_t
         except Exception:
             _prev_aid = None
 
-    repo.save_message(session_id, user_id, persona, "assistant", partial, completion_tokens)
+    repo.save_message(session_id, user_id, persona, "assistant", partial, completion_tokens,
+                      origin=_cur_src())
 
     if _self_recall and _prev_aid:
         try:

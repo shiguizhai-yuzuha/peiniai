@@ -207,15 +207,40 @@ def create_invite_code(code: str, max_uses: int = 1):
 
 
 # ---------- 消息 ----------
+def _ensure_msg_cols(conn):
+    """给 messages / memories 补上遮蔽所需的列（老库自动升级）。"""
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
+        for name in ("content_raw", "content_safe", "origin"):
+            if name not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN %s TEXT" % name)
+        mcols = {r[1] for r in conn.execute("PRAGMA table_info(memories)")}
+        if "origin" not in mcols:
+            conn.execute("ALTER TABLE memories ADD COLUMN origin TEXT")
+        conn.commit()
+    except Exception:
+        pass
+
+
 def save_message(session_id, user_id, persona, role, content, tokens=0, reply_to=None,
-                 attachments=None):
+                 attachments=None, origin="cloud"):
     import json as _json
     _att = _json.dumps(attachments, ensure_ascii=False) if attachments else None
+    # 云端可读版：black 生成的回复要遮，其它原样
+    _safe = content
+    if origin == "black" and role == "assistant":
+        try:
+            from core.mask import mask_for_cloud
+            _safe = mask_for_cloud(content)
+        except Exception:
+            _safe = content
     conn = get_conn()
+    _ensure_msg_cols(conn)
     cur = conn.execute(
-        "INSERT INTO messages(session_id, user_id, persona, role, content, tokens, reply_to, attachments) "
-        "VALUES(?,?,?,?,?,?,?,?)",
-        (session_id, user_id, persona, role, content, tokens, reply_to, _att),
+        "INSERT INTO messages(session_id, user_id, persona, role, content, tokens, reply_to, attachments, "
+        "content_raw, content_safe, origin) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        (session_id, user_id, persona, role, content, tokens, reply_to, _att,
+         content, _safe, origin),
     )
     mid = cur.lastrowid
     conn.commit()
@@ -228,11 +253,13 @@ def save_message(session_id, user_id, persona, role, content, tokens=0, reply_to
         pass
 
 
-def get_recent_messages(user_id: str, persona: str, limit: int = 20):
+def get_recent_messages(user_id: str, persona: str, limit: int = 20, safe: bool = True):
     conn = get_conn()
+    _ensure_msg_cols(conn)
     cur = conn.cursor()
+    _col = "COALESCE(content_safe, content)" if safe else "COALESCE(content_raw, content)"
     cur.execute(
-        "SELECT role, content FROM messages "
+        "SELECT role, %s AS content FROM messages " % _col +
         "WHERE user_id=? AND persona=? ORDER BY id DESC LIMIT ?",
         (user_id, persona, limit),
     )
@@ -260,7 +287,7 @@ def get_unextracted_messages(user_id: str, persona: str, limit: int = 50):
     conn = get_conn()
     cur = conn.cursor()
     cur.execute(
-        "SELECT id, role, content FROM messages "
+        "SELECT id, role, COALESCE(content_safe, content) AS content FROM messages "
         "WHERE user_id=? AND persona=? AND extracted=0 ORDER BY id ASC LIMIT ?",
         (user_id, persona, limit),
     )
@@ -284,16 +311,19 @@ def mark_extracted(user_id: str, persona: str, msg_ids: list):
 
 
 # ---------- 记忆 ----------
-def upsert_memory(user_id: str, persona: str, key: str, value: str, priority: int = 1):
+def upsert_memory(user_id: str, persona: str, key: str, value: str, priority: int = 1,
+                  origin: str = "cloud"):
     conn = get_conn()
+    _ensure_msg_cols(conn)
     conn.execute("""
-    INSERT INTO memories(user_id, persona, key, value, priority, updated_at)
-    VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)
+    INSERT INTO memories(user_id, persona, key, value, priority, updated_at, origin)
+    VALUES(?,?,?,?,?,CURRENT_TIMESTAMP,?)
     ON CONFLICT(user_id, persona, key) DO UPDATE SET
         value=excluded.value,
         priority=excluded.priority,
+        origin=COALESCE(excluded.origin, memories.origin),
         updated_at=CURRENT_TIMESTAMP
-    """, (user_id, persona, key, value, priority))
+    """, (user_id, persona, key, value, priority, origin))
     conn.commit()
     conn.close()
 
@@ -647,32 +677,34 @@ def delete_memory_any(user_id: str, persona: str, key: str):
 
 
 
-def get_memories_pinned(user_id: str, persona: str, limit: int = 12):
+def get_memories_pinned(user_id: str, persona: str, limit: int = 12, include_black: bool = True):
     """只取锁定的记忆（注入时排在前面）。"""
     conn = get_conn()
     cur = conn.cursor()
     cur.execute(
         "SELECT key, value, priority, COALESCE(pinned,0) AS pinned FROM memories "
         "WHERE user_id=? AND (persona=? OR persona='__global__') "
+        "AND (? OR origin IS NULL OR origin != 'black') "
         "AND COALESCE(pinned,0)=1 "
         "ORDER BY priority DESC, updated_at DESC LIMIT ?",
-        (user_id, persona, limit),
+        (user_id, persona, include_black, limit),
     )
     rows = cur.fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
 
-def get_memories_normal(user_id: str, persona: str, limit: int = 8):
+def get_memories_normal(user_id: str, persona: str, limit: int = 8, include_black: bool = True):
     """只取未锁定的记忆（她自己攒的）。"""
     conn = get_conn()
     cur = conn.cursor()
     cur.execute(
         "SELECT key, value, priority, COALESCE(pinned,0) AS pinned FROM memories "
         "WHERE user_id=? AND (persona=? OR persona='__global__') "
+        "AND (? OR origin IS NULL OR origin != 'black') "
         "AND COALESCE(pinned,0)=0 "
         "ORDER BY priority DESC, updated_at DESC LIMIT ?",
-        (user_id, persona, limit),
+        (user_id, persona, include_black, limit),
     )
     rows = cur.fetchall()
     conn.close()
@@ -1213,12 +1245,14 @@ def get_message(message_id, user_id: str):
     conn.close()
     return dict(row) if row else None
 
-def get_recent_messages_full(user_id: str, persona: str, limit: int = 20):
+def get_recent_messages_full(user_id: str, persona: str, limit: int = 20, safe: bool = True):
     """带 id / reply_to 的历史，跳过已删除的。"""
     conn = get_conn()
+    _ensure_msg_cols(conn)
     conn.row_factory = sqlite3.Row
+    _col = "COALESCE(content_safe, content)" if safe else "COALESCE(content_raw, content)"
     rows = conn.execute(
-        "SELECT id, role, content, reply_to, recalled_at, recalled_by, created_at, attachments "
+        "SELECT id, role, %s AS content, reply_to, recalled_at, recalled_by, created_at, attachments " % _col +
         "FROM messages "
         "WHERE user_id=? AND persona=? AND deleted_at IS NULL "
         "ORDER BY id DESC LIMIT ?",
@@ -1280,3 +1314,25 @@ def get_last_assistant_id(user_id: str, persona: str):
     ).fetchone()
     conn.close()
     return row[0] if row else None
+
+# ===== 单点登录：一个账号同一时间只认一个 session =====
+def set_active_session(user_id: str, sid: str):
+    conn = get_conn()
+    conn.execute("CREATE TABLE IF NOT EXISTS user_session (user_id TEXT PRIMARY KEY, sid TEXT, updated_at TEXT)")
+    conn.execute("INSERT INTO user_session(user_id, sid, updated_at) VALUES(?,?,datetime('now','localtime')) "
+                 "ON CONFLICT(user_id) DO UPDATE SET sid=excluded.sid, updated_at=excluded.updated_at",
+                 (user_id, sid))
+    conn.commit()
+    conn.close()
+
+
+def get_active_session(user_id: str):
+    conn = get_conn()
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS user_session (user_id TEXT PRIMARY KEY, sid TEXT, updated_at TEXT)")
+        row = conn.execute("SELECT sid FROM user_session WHERE user_id=?", (user_id,)).fetchone()
+        return row["sid"] if row else None
+    except Exception:
+        return None
+    finally:
+        conn.close()

@@ -782,6 +782,22 @@ body::before{content:""; position:fixed; inset:0 0 auto 0; height:46vh; pointer-
 #sky button:focus-visible,#sky select:focus-visible{outline:2px solid #f4d29d;outline-offset:3px}
 @media(max-width:650px){#sky .panel{width:95vw!important;max-height:94dvh}#sky .atlas-head,#sky .atlas-foot{padding:13px 15px;gap:10px}#sky .atlas-emblem{width:31px;height:31px;font-size:23px}#sky .atlas-count{font-size:11px}#sky canvas{height:clamp(220px,52dvh,450px)!important}#sky .atlas-legend{left:15px;bottom:8px}#sky .atlas-tools{top:12px;right:12px}}
 
+
+/* ===== BLACK 频道警告 ===== */
+#bkMask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:9000;
+        align-items:center;justify-content:center;padding:20px}
+#bkMask.on{display:flex}
+#bkBox{background:#fff;border-radius:14px;max-width:460px;width:100%;overflow:hidden;
+       box-shadow:0 20px 60px rgba(0,0,0,.3);font-size:14px;line-height:1.85}
+#bkHead{padding:18px 20px 10px;font-size:16px;font-weight:600}
+#bkBody{padding:0 20px 8px;color:#333}
+#bkBody p{margin:0 0 10px}
+#bkChk{display:flex;gap:8px;align-items:flex-start;padding:6px 20px 12px;color:#555;font-size:13px}
+#bkFoot{display:flex;gap:10px;justify-content:flex-end;padding:10px 20px 18px}
+#bkFoot button{padding:9px 16px;border-radius:8px;border:1px solid #ddd;background:#fff;cursor:pointer}
+#bkFoot button.pri{background:#222;color:#fff;border-color:#222}
+#bkFoot button.pri:disabled{opacity:.4;cursor:not-allowed}
+
 </style>
 <style>
 #sky .atlas-legend{display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:rgba(6,14,26,.87);padding:7px 11px;border:1px solid #46516880;color:#e3e9ed;letter-spacing:.035em}
@@ -1496,7 +1512,18 @@ async function send(){
     try {
       const d = await api("/api/guest_chat", { token: GTOK, message: text });
       unthink();
-      if (!d.ok) throw new Error(d.error || "没有回复");
+      if (d.kick){
+      localStorage.removeItem("pn_uid");
+      localStorage.removeItem("pn_sid");
+      S.user_id = ""; S.session_id = "";
+      $("main").classList.remove("on");
+      $("login").style.display = "";
+      $("lmsg").textContent = "这个账号在别的地方登录了，请重新登录。";
+      S.busy = false; S.pending = 0;
+      endLoader();
+      return;
+    }
+    if (!d.ok) throw new Error(d.error || "没有回复");
       const segs = d.segs || [];
       let i = 0;
       const next = () => {
@@ -1758,7 +1785,7 @@ function buildModelRow(){
   const row = $("modelRow");
   if (!row) return;
   const list = [{src:"cloud", label:"云端"}].concat(
-    codexAllowed ? [{src:"codex", label:"Codex"}] : [],
+    codexAllowed ? [{src:"codex", label:"DEEPSEEK_BLACK"}] : [],
     localModels.map(n => ({src:"local:" + n, label: prettyName(n)}))
   );
   row.innerHTML = "";
@@ -1779,7 +1806,7 @@ function paintModel(src){
   $("modelMsg").textContent = modelSrc === "cloud"
     ? "云端：快，按量计费"
     : (modelSrc === "codex"
-        ? "Codex 中转：便宜，走第三方通道"
+        ? "DEEPSEEK_BLACK：中转通道"
         : "本地：" + prettyName(modelSrc.replace("local:", "")) + " · 慢，不花钱，断网也能用");
 }
 
@@ -1795,7 +1822,31 @@ async function loadModelSrc(){
   } catch (e) {}
 }
 
+function askBlack(src){
+  const mask = $("bkMask");
+  const ok = $("bkOk");
+  const chk = $("bkAgree");
+  if (!mask) return;
+  chk.checked = false;
+  ok.disabled = true;
+  mask.classList.add("on");
+  chk.onchange = function(){ ok.disabled = !chk.checked; };
+  const close = function(){ mask.classList.remove("on"); };
+  $("bkCancel").onclick = close;
+  mask.onclick = function(e){ if (e.target === mask) close(); };
+  ok.onclick = function(){
+    close();
+    doSwitchModelSrc(src);
+  };
+}
+
 async function switchModelSrc(src){
+  if (!S.user_id || src === modelSrc) return;
+  if (src === "codex"){ askBlack(src); return; }
+  return doSwitchModelSrc(src);
+}
+
+async function doSwitchModelSrc(src){
   if (!S.user_id || src === modelSrc) return;
   $("modelMsg").textContent = "正在改……";
   try {
@@ -1805,7 +1856,9 @@ async function switchModelSrc(src){
       paintModel(d.source);
       $("modelMsg").textContent = d.source === "cloud"
         ? "改好了。下一条开始走云端。"
-        : "改好了。下一条走本地（" + prettyName(d.source.replace("local:", "")) + "），会慢一点。";
+        : (d.source === "codex"
+            ? "改好了。下一条走 DEEPSEEK_BLACK。"
+            : "改好了。下一条走本地（" + prettyName(d.source.replace("local:", "")) + "），会慢一点。");
     } else {
       $("modelMsg").textContent = d.error || "没改成";
     }
@@ -2261,7 +2314,29 @@ async function afterNotice(){
    替换旧版 drawSky() / openSky()（2D 螺旋）。
    用法：删掉 index.html 里旧的「③ 记忆星图（真·星图）」整段
         （从 `// ③ 记忆星图` 注释到 resize 监听那一行为止），
-         然后在 </body> 前加入：
+         然后在 
+<div id="bkMask">
+  <div id="bkBox">
+    <div id="bkHead">切换到 DEEPSEEK_BLACK</div>
+    <div id="bkBody">
+      <p>这个频道不设常规内容限制，用之前先知道三件事：</p>
+      <p><b>①</b> 这里说的话、她在这里的回复，都不会出现在云端会话里。云端那边只会看到“（这段略）”。</p>
+      <p><b>②</b> 这里的记忆只记“发生过什么”，不记细节；云端会话看不到这些记忆。</p>
+      <p><b>③</b> 涉未成年人的性内容一律不允许，这个档位也不会放开。</p>
+      <p>内容由你自己负责，出问题与平台无关。</p>
+    </div>
+    <label id="bkChk">
+      <input type="checkbox" id="bkAgree">
+      <span>我已阅读并了解以上三条</span>
+    </label>
+    <div id="bkFoot">
+      <button id="bkCancel">取消</button>
+      <button id="bkOk" class="pri" disabled>我已了解，切换</button>
+    </div>
+  </div>
+</div>
+
+</body> 前加入：
          <script type="module"> ……本文件内容…… <\/script>
    DOM 契约：#sky 弹层 / #skyCv 画布（每次打开重建，保证 WebGL context 干净）/
             #skyCap 底部说明文字。

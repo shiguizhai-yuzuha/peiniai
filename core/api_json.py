@@ -88,9 +88,14 @@ def register(app):
                 hist = _A.opening_history(persona)
             except Exception:
                 hist = []
+        _sid = str(uuid.uuid4())
+        try:
+            repo.set_active_session(user_id, _sid)
+        except Exception as _e:
+            print(f"[单点登录] 登记失败：{_e}", flush=True)
         return {
             "ok": True, "user_id": user_id, "username": u,
-            "persona": persona, "session_id": str(uuid.uuid4()),
+            "persona": persona, "session_id": _sid,
             "history": hist, "ring": _ring_json(user_id, persona),
         }
 
@@ -133,6 +138,15 @@ def register(app):
             return {"ok": False, "error": "没登录"}
         if not message:
             return {"ok": False, "error": "空消息"}
+
+        # 单点登录：这账号只在最后一次登录的设备上有效
+        try:
+            _active = repo.get_active_session(user_id)
+            if _active and session_id != _active:
+                return {"ok": False, "kick": True,
+                        "error": "这个账号在别的地方登录了"}
+        except Exception:
+            pass
 
         try:
             import app as _A

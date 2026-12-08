@@ -1687,6 +1687,28 @@ CERTAINTY_BANDS = {
 # ===== Codex 中转（OpenAI 兼容）=====
 # 填这里，或者在 .env 里写 PEINI_CODEX_*。留空表示没配。
 CODEX_BASE = (os.getenv("PEINI_CODEX_BASE") or "https://qingapi.top/v1").strip()
-CODEX_KEY = (os.getenv("PEINI_CODEX_KEY") or os.getenv("CODEX_API_KEY") or "").strip()
+CODEX_KEY = (os.getenv("PEINI_CODEX_KEY") or os.getenv("DEEPSEEK_BLACK_API_KEY") or os.getenv("CODEX_API_KEY") or "").strip()
+CODEX_LABEL = (os.getenv("PEINI_CODEX_LABEL") or "DEEPSEEK_BLACK").strip()
 CODEX_MODEL = (os.getenv("PEINI_CODEX_MODEL") or "gpt-6.2-astra").strip()
 CODEX_TIMEOUT = float(os.getenv("PEINI_CODEX_TIMEOUT", "600"))
+
+# ===== 拒绝 Anthropic =====
+# 本项目不做 Anthropic 适配：检测到相关配置直接拒绝启动。
+def _refuse_anthropic():
+    import sys as _sys
+    _bad = []
+    for _name in ("BASE_URL", "LOCAL_BASE_URL", "CODEX_BASE"):
+        _v = str(globals().get(_name, "") or "").lower()
+        if "anthropic" in _v or "claude" in _v:
+            _bad.append(_name + "=" + _v)
+    for _name in ("MODEL", "LOCAL_MODEL", "CODEX_MODEL"):
+        _v = str(globals().get(_name, "") or "").lower()
+        if "claude" in _v or "claude-" in _v:
+            _bad.append(_name + "=" + _v)
+    if _bad:
+        print("[拒绝启动] 检测到 Anthropic 相关配置：", "; ".join(_bad), flush=True)
+        print("[拒绝启动] 本项目不做 Anthropic 适配。请改回其他端点。", flush=True)
+        _sys.exit(2)
+
+
+_refuse_anthropic()

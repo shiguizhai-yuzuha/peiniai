@@ -35,7 +35,13 @@ from webui.render import render_relationship
 def load_history(user_id, persona):
     if not user_id:
         return []
-    history = repo.get_recent_messages_full(user_id, persona, limit=20)
+    _safe = True
+    try:
+        from core import model_src
+        _safe = not str(model_src.get_source(user_id)).lower().startswith("codex")
+    except Exception:
+        _safe = True
+    history = repo.get_recent_messages_full(user_id, persona, limit=20, safe=_safe)
     result = []
     for m in history:
         if m["role"] == "assistant":

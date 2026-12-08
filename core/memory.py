@@ -155,6 +155,14 @@ def _local_mode() -> bool:
         return False
 
 
+def _src_is_black(user_id: str) -> bool:
+    try:
+        from core import model_src
+        return str(model_src.get_source(user_id)).lower().startswith("codex")
+    except Exception:
+        return False
+
+
 def build_messages(user_id: str, persona: str, time_ctx: dict = None,
                    prev_emotion: float = None, user_text: str = "") -> list:
     user = repo.get_or_create_user(user_id)
@@ -263,9 +271,10 @@ def build_messages(user_id: str, persona: str, time_ctx: dict = None,
     _local = _local_mode()
     _pin_max = 2 if _local else MEMORY_PINNED_MAX
     _inj_max = 4 if _local else MEMORY_INJECT_LIMIT
-    _pinned = repo.get_memories_pinned(user_id, persona, limit=_pin_max)
+    _black = _src_is_black(user_id)
+    _pinned = repo.get_memories_pinned(user_id, persona, limit=_pin_max, include_black=_black)
     _rest = max(0, _inj_max - len(_pinned))
-    _normal = repo.get_memories_normal(user_id, persona, limit=_rest)
+    _normal = repo.get_memories_normal(user_id, persona, limit=_rest, include_black=_black)
     memories = _pinned + _normal
     if memories:
         mem_text = (
@@ -419,7 +428,7 @@ def build_messages(user_id: str, persona: str, time_ctx: dict = None,
 
     # 7) 最近对话
     _turns = 3 if _local else MAX_TURNS      # 本地只带最近 3 轮
-    recent = repo.get_recent_messages(user_id, persona, limit=_turns * 2)
+    recent = repo.get_recent_messages(user_id, persona, limit=_turns * 2, safe=not _black)
     _is_first_turn = len(recent) <= 1      # 这时候他刚发的第一句已经入库了
     for m in recent:
         messages.append({"role": m["role"], "content": m["content"]})
@@ -594,6 +603,23 @@ def extract_memories(user_id: str, persona: str, max_rounds: int = 4, batch: int
     return total
 
 
+def _upsert(user_id, persona, key, value, priority=1):
+    """写记忆时带上来源，black 会话的记忆云端不注入。"""
+    _o = "black" if _src_is_black(user_id) else "cloud"
+    # 露骨/血腥/违法细节：只记“发生过”，不记细节
+    try:
+        from core import mask as _mk
+        if _mk.hit(str(value)):
+            value = "你们有过一次比较亲密的接触" if any(
+                w in str(value) for w in _mk.SEX_WORDS) else "发生过一件不方便细说的事"
+    except Exception:
+        pass
+    try:
+        repo.upsert_memory(user_id, persona, key, value, priority=priority, origin=_o)
+    except TypeError:
+        repo.upsert_memory(user_id, persona, key, value, priority=priority)
+
+
 def _extract_once(user_id: str, persona: str, batch: int = 50):
     msgs = repo.get_unextracted_messages(user_id, persona, limit=batch)
     if len(msgs) < MEMORY_MIN_MESSAGES:
@@ -625,29 +651,29 @@ def _extract_once(user_id: str, persona: str, batch: int = 50):
         return 0
 
     if data.get("name"):
-        repo.upsert_memory(user_id, persona, "name", data["name"], priority=10)
-        repo.upsert_memory(user_id, "__global__", "name", data["name"], priority=10)
+        _upsert(user_id, persona, "name", data["name"], priority=10)
+        _upsert(user_id, "__global__", "name", data["name"], priority=10)
     if data.get("birthday"):
-        repo.upsert_memory(user_id, persona, "birthday", data["birthday"], priority=9)
-        repo.upsert_memory(user_id, "__global__", "birthday", data["birthday"], priority=9)
+        _upsert(user_id, persona, "birthday", data["birthday"], priority=9)
+        _upsert(user_id, "__global__", "birthday", data["birthday"], priority=9)
     if data.get("attitude"):
-        repo.upsert_memory(user_id, persona, "attitude", str(data["attitude"])[:40], priority=8)
+        _upsert(user_id, persona, "attitude", str(data["attitude"])[:40], priority=8)
 
     for like in (data.get("likes") or [])[:10]:
         s = str(like)[:20]
-        repo.upsert_memory(user_id, persona, f"like:{s}", s, priority=7)
+        _upsert(user_id, persona, f"like:{s}", s, priority=7)
 
     for dislike in (data.get("dislikes") or [])[:10]:
         s = str(dislike)[:20]
-        repo.upsert_memory(user_id, persona, f"dislike:{s}", s, priority=7)
+        _upsert(user_id, persona, f"dislike:{s}", s, priority=7)
 
     for moment in (data.get("relationship_moments") or [])[:10]:
         s = str(moment)[:30]
-        repo.upsert_memory(user_id, persona, f"moment:{s[:15]}", s, priority=7)
+        _upsert(user_id, persona, f"moment:{s[:15]}", s, priority=7)
 
     for event in (data.get("important_events") or [])[:10]:
         s = str(event)[:30]
-        repo.upsert_memory(user_id, persona, f"event:{s[:15]}", s, priority=6)
+        _upsert(user_id, persona, f"event:{s[:15]}", s, priority=6)
 
     # 他说过要做的事 → 记成承诺，到期自动结算
     # 两个来源一起看：模型明确给的 promises，和 plans 里带时间指向的。
@@ -670,19 +696,19 @@ def _extract_once(user_id: str, persona: str, batch: int = 50):
         _seen.add(_s)
         try:
             core_promises.make_promise(user_id, persona, _s, due_days=1)
-            repo.upsert_memory(user_id, persona, "promise:%s" % _s[:12], _s, priority=8)
+            _upsert(user_id, persona, "promise:%s" % _s[:12], _s, priority=8)
         except Exception as _e:
             print("[承诺] 记不下这个：%s" % _e, flush=True)
 
     for plan in (data.get("plans") or [])[:10]:
         s = str(plan)[:30]
-        repo.upsert_memory(user_id, persona, f"plan:{s[:15]}", s, priority=6)
+        _upsert(user_id, persona, f"plan:{s[:15]}", s, priority=6)
 
     if data.get("daily_state"):
-        repo.upsert_memory(user_id, persona, "daily_state", str(data["daily_state"])[:40], priority=5)
+        _upsert(user_id, persona, "daily_state", str(data["daily_state"])[:40], priority=5)
 
     if data.get("mood"):
-        repo.upsert_memory(user_id, persona, "mood", str(data["mood"])[:30], priority=5)
+        _upsert(user_id, persona, "mood", str(data["mood"])[:30], priority=5)
 
     repo.mark_extracted(user_id, persona, [m["id"] for m in msgs])
     repo.update_last_extract(user_id)

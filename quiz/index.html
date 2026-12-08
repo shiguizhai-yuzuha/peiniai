@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>刷题</title>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; background: #f6f6f4; margin: 0; padding: 24px; color: #222; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; font-size: 14px; }
+  button { font: inherit; padding: 7px 14px; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #f0f0ee; }
+  button.on { background: #222; color: #fff; border-color: #222; }
+  .card { background: #fff; border: 1px solid #e2e2df; border-radius: 10px; padding: 20px 22px; }
+  .no { color: #999; font-size: 13px; margin-bottom: 6px; }
+  .q { font-size: 17px; line-height: 1.6; margin-bottom: 16px; }
+  .opt { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid #e2e2df; border-radius: 8px; margin-bottom: 8px; cursor: pointer; align-items: flex-start; }
+  .opt:hover { background: #fafaf8; }
+  .opt .k { font-weight: 600; color: #666; width: 18px; flex: none; }
+  .opt.right { background: #e9f7ee; border-color: #7fc99a; }
+  .opt.wrong { background: #fdecec; border-color: #e08b8b; }
+  .msg { margin-top: 12px; font-size: 14px; min-height: 20px; }
+  .qa-btn { padding: 9px 18px; border-radius: 8px; border: 1px solid #222; background: #222; color: #fff; cursor: pointer; }
+  .qa-ans { margin-top: 14px; padding: 14px 16px; background: #f7f7f4; border: 1px solid #e2e2df;
+            border-radius: 8px; white-space: pre-wrap; line-height: 1.85; font-size: 14px; display: none; }
+  .foot { display: flex; gap: 10px; margin-top: 16px; align-items: center; }
+  .stat { font-size: 14px; color: #666; margin-left: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <select id="chSel" onchange="setMode(mode)" style="padding:7px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;font:inherit"></select>
+    <button id="m-seq" class="on" onclick="setMode('seq')">顺序</button>
+    <button id="m-rand" onclick="setMode('rand')">随机</button>
+    <button id="m-wrong" onclick="setMode('wrong')">只刷错题</button>
+    <button id="m-study" onclick="setMode('study')">背题</button>
+    <button onclick="resetAll()">重置记录</button>
+  </div>
+
+  <div class="card">
+    <div class="no" id="no"></div>
+    <div class="q" id="q">加载中…</div>
+    <div id="opts"></div>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <div class="foot">
+    <button onclick="prev()">← 上一题</button>
+    <button onclick="next()">下一题 →</button>
+    <span class="stat" id="stat"></span>
+  </div>
+</div>
+
+<script>
+let BANK = [], CHAPTERS = [], order = [], idx = 0, mode = 'seq', answered = false, wrongSet = new Set();
+
+async function jget(u){ const r = await fetch(u); return await r.json(); }
+async function jpost(u, b){ const r = await fetch(u, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(b||{})}); return await r.json(); }
+
+async function init(){
+  const data = await jget('api/bank');
+  CHAPTERS = data.chapters || [];
+  BANK = [];
+  CHAPTERS.forEach(c => c.items.forEach(it => { const o = Object.assign({}, it); o.ch = c.id; BANK.push(o); }));
+  const sel = document.getElementById('chSel');
+  sel.innerHTML = '<option value="all">全部章节</option>';
+  CHAPTERS.forEach(c => {
+    const o = document.createElement('option');
+    o.value = String(c.id); o.textContent = c.name + '（' + c.items.length + ' 题）';
+    sel.appendChild(o);
+  });
+  const st = await jget('api/stats');
+  wrongSet = new Set(st.wrong_qids || []);
+  setMode('seq');
+}
+
+function pool(){
+  const v = document.getElementById('chSel').value;
+  return v === 'all' ? BANK : BANK.filter(q => String(q.ch) === v);
+}
+
+function setMode(m){
+  mode = m;
+  ['seq','rand','wrong','study'].forEach(x => document.getElementById('m-'+x).classList.toggle('on', x===m));
+  if (m === 'seq') order = pool().map(q => q.id);
+  else if (m === 'rand') order = shuffle(pool().map(q => q.id));
+  else if (m === 'study') order = pool().map(q => q.id);
+  else {
+    const P = pool();
+    order = P.filter(q => wrongSet.has(q.id)).map(q => q.id);
+    if (!order.length){ document.getElementById('q').textContent = '错题本是空的，先刷几题。'; document.getElementById('opts').innerHTML=''; document.getElementById('no').textContent=''; document.getElementById('msg').textContent=''; return; }
+  }
+  idx = 0; render();
+}
+
+function shuffle(a){ for (let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+function cur(){ const id = order[idx]; return BANK.find(q => q.id === id); }
+
+function render(){
+  const q = cur();
+  answered = false;
+  document.getElementById('no').textContent = '第 ' + (idx+1) + ' / ' + order.length + ' 题　（题号 ' + q.id + '）';
+  document.getElementById('q').textContent = q.q;
+  document.getElementById('msg').textContent = '';
+  const box = document.getElementById('opts');
+  box.innerHTML = '';
+
+  if (q.type === 'qa'){
+    answered = true;
+    const reveal = document.createElement('button');
+    reveal.className = 'qa-btn';
+    reveal.textContent = '显示答案';
+    const ans = document.createElement('div');
+    ans.className = 'qa-ans';
+    ans.textContent = q.a || '';
+    reveal.onclick = function(){
+      const on = ans.style.display === 'block';
+      ans.style.display = on ? 'none' : 'block';
+      reveal.textContent = on ? '显示答案' : '收起答案';
+    };
+    box.appendChild(reveal);
+    box.appendChild(ans);
+    document.getElementById('msg').textContent = '简答题：先自己背一遍，再点显示答案';
+    refreshStat();
+    return;
+  }
+  q.opts.forEach((t, i) => {
+    const k = String.fromCharCode(65+i);
+    const d = document.createElement('div');
+    d.className = 'opt'; d.dataset.k = k;
+    if (mode === 'study' && k === q.ans) d.classList.add('right');
+    d.innerHTML = '<span class="k">' + k + '</span><span>' + t + '</span>';
+    d.onclick = () => { if (mode !== 'study') pick(k, d); };
+    box.appendChild(d);
+  });
+  if (mode === 'study'){
+    answered = true;
+    document.getElementById('no').textContent += '　【背题：答案 ' + q.ans + '】';
+    document.getElementById('msg').textContent = '背题模式：答案已标出，不记入成绩';
+  }
+  refreshStat();
+}
+
+async function pick(k, el){
+  if (answered) return;
+  answered = true;
+  const q = cur();
+  const r = await jpost('api/answer', {qid: q.id, pick: k});
+  document.querySelectorAll('.opt').forEach(o => {
+    if (o.dataset.k === r.ans) o.classList.add('right');
+  });
+  if (!r.correct){
+    el.classList.add('wrong');
+    document.getElementById('msg').textContent = '错了，正确答案是 ' + r.ans;
+    wrongSet.add(q.id);
+  } else {
+    document.getElementById('msg').textContent = '对';
+    if (!wrongSet.has(q.id)) {}
+  }
+  refreshStat();
+}
+
+function prev(){
+  if (idx > 0){ idx--; render(); }
+  else { document.getElementById('msg').textContent = '已经是第一题了。'; }
+}
+
+function next(){
+  if (idx + 1 < order.length){ idx++; render(); }
+  else { document.getElementById('msg').textContent = '这一轮做完了。'; }
+}
+
+async function refreshStat(){
+  const s = await jget('api/stats');
+  document.getElementById('stat').textContent =
+    '共答 ' + s.total + ' 次，正确 ' + s.right + ' 次，正确率 ' + s.rate + '%　错题 ' + (s.wrong_qids||[]).length + ' 道';
+}
+
+async function resetAll(){
+  if (!confirm('清空所有答题记录？')) return;
+  await jpost('api/reset');
+  wrongSet = new Set();
+  setMode('seq');
+}
+
+init();
+</script>
+</body>
+</html>

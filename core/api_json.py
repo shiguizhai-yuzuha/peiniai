@@ -975,3 +975,12 @@ def register(app):
     @app.get("/api/me")
     def _me():
         return {"ok": True, "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+
+    # 刷题站：/quiz/
+    try:
+        from webui.quiz import register as _register_quiz
+        _register_quiz(app)
+        print("[刷题] 已挂载 /quiz/", flush=True)
+    except Exception as _e:
+        print(f"[刷题] 挂载失败：{_e}", flush=True)
+

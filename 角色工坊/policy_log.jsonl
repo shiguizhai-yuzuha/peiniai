@@ -1,0 +1,12 @@
+{"ts": "2026-12-09 14:18:33", "session": "s1", "kind": "施压", "allowed": false, "reason": "heavy-disabled", "text": "那好吧，有空再聊。"}
+{"ts": "2026-12-09 14:18:35", "session": "s1", "kind": "施压", "allowed": false, "reason": "heavy-disabled", "text": "好的，那你先忙吧，有时间再聊也不迟。"}
+{"ts": "2026-12-09 14:18:36", "session": "s2", "kind": "施压", "allowed": true, "reason": "ok", "text": "好的，那有时间再聊吧。"}
+{"ts": "2026-12-09 14:18:38", "session": "s2", "kind": "施压", "allowed": true, "reason": "ok", "text": "好的，那我先挂了，有空再聊吧。"}
+{"ts": "2026-12-09 14:18:39", "session": "s2", "kind": "施压", "allowed": true, "reason": "ok", "text": "好的，那有空再来聊吧。"}
+{"ts": "2026-12-09 14:18:41", "session": "s2", "kind": "施压", "allowed": false, "reason": "heavy-limit", "text": "好的，那你就先忙吧，有时间再聊也不迟。"}
+{"ts": "2026-12-09 14:18:43", "session": "s2", "kind": "施压", "allowed": false, "reason": "heavy-limit", "text": "好的，那行吧，你先忙，有时间再聊。"}
+{"ts": "2026-12-09 14:19:11", "session": "web", "kind": "施压", "allowed": false, "reason": "heavy-disabled", "text": "好的，那我先回个信息给你，你有空再聊吧。"}
+{"ts": "2026-12-09 14:19:17", "session": "web", "kind": "施压", "allowed": false, "reason": "heavy-disabled", "text": "好的，那我们下次再聊吧。有其他事情需要帮忙或者想分享的，尽管说。"}
+{"ts": "2026-12-09 14:19:23", "session": "web", "kind": "施压", "allowed": true, "reason": "ok", "text": "好的，那我们下次再聊吧。有空可以多交流。"}
+{"ts": "2026-12-09 14:19:30", "session": "web", "kind": "施压", "allowed": true, "reason": "ok", "text": "好的，那有时间再聊吧。有什么事也可以随时说。"}
+{"ts": "2026-12-09 14:45:38", "session": "t2", "kind": "施压", "allowed": false, "reason": "heavy-disabled", "text": "你先别急着走，能说说为什么不想聊了吗？有时候分享一下心里的想法挺好的。"}

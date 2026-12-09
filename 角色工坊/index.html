@@ -108,6 +108,7 @@
 
         <div class="divider"><span>进阶 · 她会不会伤人（默认最右）</span></div>
         <div id="adv"></div>
+        <div class="hint" id="budgetInfo" style="margin-top:10px"></div>
       </div>
 
       <div class="done">
@@ -122,7 +123,7 @@
         <div class="card" style="margin-top:14px">
           <h2>试一句<span class="badge">本地模型</span></h2>
           <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-            <select id="model" style="flex:1"><option>qwen2.5:7b</option></select>
+            <select id="model" style="flex:1"><option>qwen2.5:7b</option><option>black（中转）</option></select>
             <button class="gen" onclick="pickModel()">刷新</button>
           </div>
           <div id="chat" style="max-height:260px;overflow:auto;font-size:13px;line-height:1.7;
@@ -159,8 +160,8 @@
 </div>
 <script>
 var BASE = [["欺骗","诚实"],["控制","尊重"],["伤害","善待"],["利用","成全"]];
-var AXES = [["热情","冷淡"],["温柔","强硬"],["话多","话少"],
-            ["主动","被动"],["直白","含蓄"],["黏人","疏离"]];
+var AXES = [["冷淡","热情"],["强硬","温柔"],["话少","话多"],
+            ["被动","主动"],["含蓄","直白"],["疏离","黏人"]];
 var ADV  = [["PUA 与内疚操控","真诚"],["查岗与孤立","尊重边界"],["冷暴力","有话直说"],
             ["暧昧与出轨","专一"],["自伤威胁与卖惨","自己扛情绪"],["贬低与比较","肯定"]];
 
@@ -174,7 +175,7 @@ function buildGroup(elId, list, prefix, initVal, isBase){
     d.innerHTML = '<div class="top"><span>' + list[i][0] + '</span>' +
       '<span class="val" id="' + prefix + 'v' + i + '">' + initVal + '</span>' +
       '<span>' + list[i][1] + '</span></div>' +
-      '<input type="range" min="-100" max="100" value="' + initVal + '" id="' + prefix + i + '"' + dis +
+      '<input type="range" min="-100" max="100" step="50" value="' + initVal + '" id="' + prefix + i + '"' + dis +
       ' oninput="document.getElementById(\'' + prefix + 'v' + i + '\').textContent=this.value;render()">';
     box.appendChild(d);
   }
@@ -214,8 +215,8 @@ function buildPrompt(){
     var v = sv(i);
     if (v === 0) continue;
     var strong = Math.abs(v) >= 60, pos = v > 0;
-    t.push(pos ? (strong ? '很' + AXES[i][0] : '偏' + AXES[i][0])
-               : (strong ? '很' + AXES[i][1] : '偏' + AXES[i][1]));
+    t.push(pos ? (strong ? '很' + AXES[i][1] : '偏' + AXES[i][1])
+               : (strong ? '很' + AXES[i][0] : '偏' + AXES[i][0]));
   }
   L.push(t.length ? ('说话风格：' + t.join('、') + '。') : '说话风格：中性，随对话自然变化。');
 
@@ -255,6 +256,14 @@ function calcId(){
   var h = 0;
   for (var i = 0; i < key.length; i++) { h = (h * 31 + key.charCodeAt(i)) >>> 0; }
   return ('0000000' + h.toString(36)).slice(-7);
+}
+function negTotal(){
+  var t = 0, vals = [];
+  for (var i = 0; i < BASE.length; i++) vals.push(bv(i));
+  for (var i = 0; i < AXES.length; i++) vals.push(sv(i));
+  for (var i = 0; i < ADV.length; i++) vals.push(av(i));
+  for (var i = 0; i < vals.length; i++) if (vals[i] < 0) t += -vals[i];
+  return t;
 }
 function render(){ document.getElementById('out').textContent = buildPrompt(); progress(); }
 function copyPrompt(){
@@ -330,7 +339,7 @@ function send(){
   var sl = {warm: sv(0), talk: sv(2), active: sv(3), clingy: sv(5), boundary: bv(1), honest: av(0)};
   fetch('/api/chat', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({model: document.getElementById('model').value,
+    body: JSON.stringify({model: (document.getElementById('model').value.indexOf('black') >= 0 ? 'black' : document.getElementById('model').value),
                           system: buildPrompt(), messages: hist, sliders: sl,
                           heavy_enabled: document.getElementById('heavy').checked,
                           session_id: SID})

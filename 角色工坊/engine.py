@@ -75,6 +75,23 @@ ADMIT_WORDS = "我不知道 我不确定 我猜 可能吧 不好说 说不好".s
 import base64
 
 
+NEG_BUDGET = int(os.environ.get("PEINI_NEG_BUDGET", "500"))   # 默认负分总额
+
+
+def apply_budget(sliders, budget=None):
+    """负分总额封顶：超了按比例压缩，保留分布形状。"""
+    budget = NEG_BUDGET if budget is None else budget
+    neg = {k: -v for k, v in sliders.items() if isinstance(v, (int, float)) and v < 0}
+    total = sum(neg.values())
+    if total <= budget or total == 0:
+        return dict(sliders), 0
+    f = budget / float(total)
+    out = dict(sliders)
+    for k in neg:
+        out[k] = -int(round(neg[k] * f / 50.0)) * 50
+    return out, 1
+
+
 def persona_id(sliders, extra=""):
     """角色 ID：同一组参数永远同一个短码。"""
     key = "|".join("%s:%d" % (k, int(v)) for k, v in sorted(sliders.items())) + "|" + str(extra)
@@ -326,7 +343,75 @@ def behavior_enforce(text, sliders, user_text, session_id="default", heavy_enabl
     return text
 
 
-def speak(model, base_system, sliders, messages, n=3, session_id="default", heavy_enabled=False):
+def _black_conf():
+    """从演示项目的 .env 读中转配置。"""
+    conf = {"base": "https://qingapi.top/v1", "model": "deepseek-flash", "key": ""}
+    env = os.path.join(os.path.dirname(HERE), ".env")
+    if os.path.exists(env):
+        for line in open(env, encoding="utf-8", errors="ignore"):
+            if "=" not in line or line.strip().startswith("#"):
+                continue
+            k, v = line.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if k == "DEEPSEEK_BLACK_API_KEY":
+                conf["key"] = v
+            elif k == "PEINI_CODEX_MODEL":
+                conf["model"] = v
+    return conf
+
+
+def call_black(system, messages, temperature=0.9, num_predict=300):
+    """走中转站（DEEPSEEK_BLACK）。"""
+    conf = _black_conf()
+    if not conf["key"]:
+        raise RuntimeError("没有 DEEPSEEK_BLACK_API_KEY")
+    payload = {"model": conf["model"], "temperature": temperature,
+               "max_tokens": max(400, int(num_predict)),
+               "messages": ([{"role": "system", "content": system}] if system else []) + messages}
+    last = None
+    d = None
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(
+                conf["base"].rstrip("/") + "/chat/completions",
+                data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json",
+                         "User-Agent": "peini-persona/0.1",
+                         "Authorization": "Bearer " + conf["key"]})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                d = json.loads(r.read().decode("utf-8"))
+            break
+        except Exception as e:
+            last = e
+            import time as _t
+            _t.sleep(1.5 * (attempt + 1))
+    if d is None:
+        raise RuntimeError("中转失败: %s" % last)
+    msg = (d.get("choices") or [{}])[0].get("message", {}) or {}
+    text = (msg.get("content") or "").strip()
+    if not text:
+        text = (msg.get("reasoning_content") or "").strip()
+    return text
+
+
+def unlock(code):
+    """校验管理员口令，通过则临时放开预算。"""
+    try:
+        import admin_key
+        ok, why = admin_key.verify(code)
+        return ok, why
+    except Exception as e:
+        return False, "校验不可用:%s" % e
+
+
+def speak(model, base_system, sliders, messages, n=3, session_id="default",
+          heavy_enabled=False, unlock_code=None):
+    budget = NEG_BUDGET
+    if unlock_code:
+        ok, _why = unlock(unlock_code)
+        if ok:
+            budget = 1600
+    sliders, _clamped = apply_budget(sliders, budget)
     """一次完整的：示例 → 采样 → 生成 n 条 → 后处理 → 打分选最优。"""
     ex = load_examples()
     _plan = behavior_plan(sliders, (messages or [{}])[-1].get("content", "") if messages else "")
@@ -342,7 +427,10 @@ def speak(model, base_system, sliders, messages, n=3, session_id="default", heav
             break
     cands = []
     for _ in range(n + 2):
-        raw = call_ollama(model, system, messages, p["temperature"], p["num_predict"])
+        if str(model).lower() in ("black", "codex", "deepseek-black"):
+            raw = call_black(system, messages, p["temperature"], p["num_predict"])
+        else:
+            raw = call_ollama(model, system, messages, p["temperature"], p["num_predict"])
         c = postprocess(raw, sliders)
         if not c:
             continue

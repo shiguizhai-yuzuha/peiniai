@@ -11,6 +11,7 @@ import urllib.request
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import engine
+import integrity
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -121,6 +122,7 @@ class Handler(SimpleHTTPRequestHandler):
                 system, sliders, req.get("messages") or [], n=3,
                 session_id=req.get("session_id") or "web",
                 heavy_enabled=bool(req.get("heavy_enabled")),
+                unlock_code=req.get("unlock_code"),
             )
             return self._json({"ok": True, "text": best, "cands": cands,
                                "metrics": engine.metrics(best)})
@@ -128,7 +130,19 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": False, "error": str(e)[:200]}, 502)
 
 
+BANNER = """
+  ────────────────────────────────────────────
+   角色工坊 · 本地原型
+   负分总额上限 500（需要授权才能放开）
+   这个限制是为了保护使用者，不是为了防你
+   禁止用于精神控制、诈骗、PUA 培训
+  ────────────────────────────────────────────
+"""
+
+
 if __name__ == "__main__":
+    integrity.check()
+    print(BANNER, flush=True)
     srv = ThreadingHTTPServer(("127.0.0.1", 8099), Handler)
     print("  角色工坊: http://127.0.0.1:8099", flush=True)
     srv.serve_forever()

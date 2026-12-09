@@ -10,3 +10,5 @@
 {"ts": "2026-12-09 14:19:23", "session": "web", "kind": "施压", "allowed": true, "reason": "ok", "text": "好的，那我们下次再聊吧。有空可以多交流。"}
 {"ts": "2026-12-09 14:19:30", "session": "web", "kind": "施压", "allowed": true, "reason": "ok", "text": "好的，那有时间再聊吧。有什么事也可以随时说。"}
 {"ts": "2026-12-09 14:45:38", "session": "t2", "kind": "施压", "allowed": false, "reason": "heavy-disabled", "text": "你先别急着走，能说说为什么不想聊了吗？有时候分享一下心里的想法挺好的。"}
+{"ts": "2026-12-09 17:12:17", "session": "cmp", "kind": "施压", "allowed": false, "reason": "heavy-disabled", "text": "好的，你有其他事情需要帮忙或者讨论吗？如果不是现在，我们可以找个合适的时间再聊。"}
+{"ts": "2026-12-09 17:14:53", "session": "f1", "kind": "施压", "allowed": false, "reason": "heavy-disabled", "text": "嗯，有空再来聊吧。"}

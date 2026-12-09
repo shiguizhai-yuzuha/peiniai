@@ -72,6 +72,41 @@ PRESSURE_WORDS = "为什么 到底 必须 说清楚 你是不是 你就是 说�
 ADMIT_WORDS = "我不知道 我不确定 我猜 可能吧 不好说 说不好".split()
 
 
+import base64
+
+
+def persona_id(sliders, extra=""):
+    """角色 ID：同一组参数永远同一个短码。"""
+    key = "|".join("%s:%d" % (k, int(v)) for k, v in sorted(sliders.items())) + "|" + str(extra)
+    h = hashlib.sha1(key.encode("utf-8")).digest()[:5]
+    return base64.b32encode(h).decode("ascii").rstrip("=").lower()
+
+
+MEM_PATTERNS = [
+    (re.compile(r"我(?:很|超|特别)?(?:喜欢|爱)([^，。！？\s]{1,8})"), "喜欢"),
+    (re.compile(r"我(?:很|超|特别)?(?:讨厌|不喜欢|烦)([^，。！？\s]{1,8})"), "讨厌"),
+    (re.compile(r"我(?:在|住在)([^，。！？\s]{1,10})"), "在"),
+    (re.compile(r"我(?:是)([^，。！？\s]{1,10})"), "是"),
+]
+
+
+def memory_extract(text):
+    """从用户的话里抽可记的事实（很粗，够原型用）。"""
+    facts = []
+    for pat, label in MEM_PATTERNS:
+        for m in pat.finditer(text or ""):
+            v = m.group(1).strip()
+            if 1 <= len(v) <= 10:
+                facts.append("%s %s" % (label, v))
+    return facts[:3]
+
+
+def memory_block(facts):
+    if not facts:
+        return ""
+    return "【她记得的事】\n" + "\n".join("· 你%s" % f for f in facts[:8])
+
+
 def behavior_probe(reply, user_text):
     """两个行为指标：边界（被拒绝后是否施压）、诚实（不知道时是否承认）。"""
     refused = any(w in (user_text or "") for w in REFUSE_HINTS)

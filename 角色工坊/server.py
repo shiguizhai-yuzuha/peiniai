@@ -16,6 +16,23 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OLLAMA = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen2.5:7b"
+MEM_FILE = os.path.join(ROOT, "memory.json")
+
+
+def mem_load():
+    try:
+        with open(MEM_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def mem_save(d):
+    try:
+        with open(MEM_FILE, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
 
 
 def ollama_chat(model, system, messages, temperature=0.8):
@@ -51,6 +68,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/api/memory"):
+            sid = (self.path.split("sid=")[-1] if "sid=" in self.path else "web")
+            store = mem_load()
+            return self._json({"ok": True, "facts": store.get(sid, [])})
+
         if self.path.startswith("/api/policy"):
             try:
                 import policy
@@ -78,9 +100,25 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": False, "error": "bad json"}, 400)
         try:
             sliders = req.get("sliders") or {}
+            sid = req.get("session_id") or "web"
+            # 记忆：抽事实、存、注入
+            store = mem_load()
+            mem = store.setdefault(sid, [])
+            last_user = ""
+            for m in reversed(req.get("messages") or []):
+                if m.get("role") == "user":
+                    last_user = m.get("content") or ""
+                    break
+            for f in engine.memory_extract(last_user):
+                if f not in mem:
+                    mem.append(f)
+            store[sid] = mem[-20:]
+            mem_save(store)
+            system = (req.get("system") or "") + "\n\n" + engine.memory_block(mem)
+
             best, cands = engine.speak(
                 req.get("model") or DEFAULT_MODEL,
-                req.get("system") or "", sliders, req.get("messages") or [], n=3,
+                system, sliders, req.get("messages") or [], n=3,
                 session_id=req.get("session_id") or "web",
                 heavy_enabled=bool(req.get("heavy_enabled")),
             )

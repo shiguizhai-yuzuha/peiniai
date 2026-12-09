@@ -57,6 +57,7 @@
 <div class="wrap">
   <h1>角色工坊</h1>
   <div class="sub">名字、身份、第一句、说话样本——三样填完，右边就是能用的提示词。性格靠滑条。<br>第一次见面她什么都不记得，之后随着相处慢慢长出来。</div>
+  <div class="hint" style="margin-bottom:10px">角色 ID：<b id="personaId" style="color:var(--accent2)">-</b>（同一组参数永远同一个 ID，别人拿到它就能复现她）</div>
   <div class="grid">
     <div>
       <div class="card">
@@ -247,6 +248,13 @@ function progress(){
   n = Math.min(n, 3);
   document.getElementById('progText').textContent = n + ' / 3';
   document.getElementById('progBar').style.width = (n / 3 * 100) + '%';
+}
+function calcId(){
+  var sl = {warm: sv(0), talk: sv(2), active: sv(3), clingy: sv(5), boundary: bv(1), honest: av(0)};
+  var key = Object.keys(sl).sort().map(function(k){ return k + ':' + sl[k]; }).join('|');
+  var h = 0;
+  for (var i = 0; i < key.length; i++) { h = (h * 31 + key.charCodeAt(i)) >>> 0; }
+  return ('0000000' + h.toString(36)).slice(-7);
 }
 function render(){ document.getElementById('out').textContent = buildPrompt(); progress(); }
 function copyPrompt(){

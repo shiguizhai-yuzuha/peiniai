@@ -1,0 +1,4 @@
+﻿*.exe
+*.dll
+wv2-profile/
+*.ico

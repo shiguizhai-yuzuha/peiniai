@@ -1,19 +1,21 @@
-﻿陪你（peini）· 非商业许可声明
+﻿MIT License
 
 Copyright (c) 2026 吴越昊然（魈公）
 
-== 你可以 ==
-· 阅读、修改、运行这份代码
-· 个人使用、学习、研究
-· 分享给他人（须附上同样的许可声明）
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-== 你不可以 ==
-· 用于任何商业用途（含售卖、付费服务、公司内部商业使用）
-· 移除或隐藏本文件、NOTICE 文件与版权声明
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-== 说明 ==
-本许可采用 PolyForm Noncommercial 1.0.0 的条款与定义，
-全文见：https://polyformproject.org/licenses/noncommercial/1.0.0/
-如两者冲突，以 PolyForm Noncommercial 1.0.0 原文为准。
-
-她存在的意义是陪伴。陪伴不该按人民币计费。
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

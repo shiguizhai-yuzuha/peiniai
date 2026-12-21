@@ -101,3 +101,5 @@ python tools/check_local_model.py
 
 代码：`main` / `master` 为 PolyForm Noncommercial 1.0.0（源码可见，禁止商用）；`v0.1` 为 MITNC-1.0（source-available，排除 Anthropic）
 依赖：three.js（MIT）、DrawAI（MIT）、DeepSeek API（按其服务条款）
+
+完整的许可变更说明见 [许可说明](./许可说明.md)。

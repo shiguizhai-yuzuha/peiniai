@@ -28,8 +28,8 @@
 
 ## 边界
 
-**本项目禁止任何商业用途。**
-个人使用、学习、修改、分享都可以，但不能拿去卖钱，也不能放进商业产品。
+**本版本以 MIT + NO CLAUDE（MITNC-1.0）许可发布。**
+可以自由使用、修改、分发、商用；不得把本作品（或衍生作品、数据集、权重）提供给 Anthropic, PBC 及其关联方。
 详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)。
 
 **本项目禁止生成违反中华人民共和国法律法规的内容。**
@@ -48,11 +48,11 @@
 
 ## 许可
 
-代码：PolyForm Noncommercial 1.0.0（源码可见，禁止商用）
+代码：MIT + NO CLAUDE License（MITNC-1.0，source-available）
 依赖：three.js（MIT）、DrawAI（MIT）、DeepSeek API（按其服务条款）
 ---
 
 ## 版本
 
-- **v0.1（本目录）**：早期版本，**MIT 许可**，可自由使用、修改、商用、再分发。
-- **main（当前版本）**：源码公开，采用非商业许可，不可商用。
+- **v0.1（本目录）**：早期版本，**MITNC-1.0 许可**（MIT + NO CLAUDE）。
+- **main（当前版本）**：**MITNC-1.0 许可**（MIT + NO CLAUDE）。

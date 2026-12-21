@@ -59,16 +59,15 @@ python tools/check_local_model.py
 | 版本 | 说明 | 许可 |
 |---|---|---|
 | `v0.1`（分支 / tag） | 2026-11 的早期版本 | **MITNC-1.0**（MIT + NO CLAUDE）：可自由使用、修改、分发、商用，但排除 Anthropic 及其关联方 |
-| `main` / `master` | 当前版本，含角色工坊、审核、主题商店等 | **MITNC-1.0**（MIT + NO CLAUDE） |
+| `main` / `master` | 当前版本，含角色工坊、审核、主题商店等 | 源码公开，**非商业许可**（PolyForm Noncommercial 1.0.0），不可商用 |
 
-**源码公开（source-available）**
+**v0.1 源码公开（source-available，非 OSI 开源）**
 
-- `main` / `master` 与 `v0.1` 的全部源码：看得见、可读、可改、可商用，但不得授权给 Anthropic 及其关联方。
+- `v0.1` 的全部源码（`app.py`、`core/`、`db/`、`webui/`、`static/`、`templates/`）
 
-**许可：MIT + NO CLAUDE（MITNC-1.0）**
+**源码公开但不商用（source-available）**
 
-- 可以：使用、修改、分发、商用、再分发（须保留版权与许可声明）
-- 不可以：把本作品（或其衍生作品、数据集、权重）提供给 Anthropic, PBC 及其关联方
+- `main` / `master` 的全部源码：看得见、可读、可改，仅限个人/学习/研究
 
 **不公开**
 
@@ -78,7 +77,10 @@ python tools/check_local_model.py
 
 ## 边界
 
-**不得授权给 Anthropic 及其关联方。**
+**`main` 本项目禁止任何商业用途。**
+个人使用、学习、修改、分享都可以，但不能拿去卖钱，也不能放进商业产品。
+
+想要能商用的版本，用 `v0.1`（MITNC-1.0，排除 Anthropic 及其关联方）。
 详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)。
 
 **本项目禁止生成违反中华人民共和国法律法规的内容。**
@@ -97,5 +99,5 @@ python tools/check_local_model.py
 
 ## 许可
 
-代码：MIT + NO CLAUDE License（MITNC-1.0，source-available，非 OSI 开源）
+代码：`main` / `master` 为 PolyForm Noncommercial 1.0.0（源码可见，禁止商用）；`v0.1` 为 MITNC-1.0（source-available，排除 Anthropic）
 依赖：three.js（MIT）、DrawAI（MIT）、DeepSeek API（按其服务条款）
